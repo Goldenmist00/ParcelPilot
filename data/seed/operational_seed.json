@@ -1,0 +1,77 @@
+{
+  "customers": [
+    {
+      "id": "CUST-101",
+      "name": "Northstar Logistics",
+      "accountId": "ACC-NORTHSTAR-001",
+      "tier": "Enterprise Preferred",
+      "contractStatus": "Active",
+      "agreementName": "Northstar Enterprise Agreement v2.4",
+      "agreementEffectiveDate": "2026-01-15",
+      "openTicketsCount": 2,
+      "recentOrdersCount": 14,
+      "attentionState": "Requires Attention"
+    },
+    {
+      "id": "CUST-102",
+      "name": "LumenWorks Inc.",
+      "accountId": "ACC-LUMEN-002",
+      "tier": "Premier",
+      "contractStatus": "Active",
+      "agreementName": "LumenWorks SLA Tier 1",
+      "agreementEffectiveDate": "2026-03-01",
+      "openTicketsCount": 1,
+      "recentOrdersCount": 8,
+      "attentionState": "Normal"
+    },
+    {
+      "id": "CUST-103",
+      "name": "Apex Global Supply",
+      "accountId": "ACC-APEX-003",
+      "tier": "Standard",
+      "contractStatus": "Active",
+      "agreementName": "Standard Terms v3",
+      "agreementEffectiveDate": "2026-02-10",
+      "openTicketsCount": 3,
+      "recentOrdersCount": 22,
+      "attentionState": "Requires Attention"
+    }
+  ],
+  "orders": [
+    {
+      "id": "ORD-1001",
+      "customerId": "CUST-101",
+      "customerName": "Northstar Logistics",
+      "carrier": "SwiftTrans Fleet 4",
+      "status": "Carrier Delay Exception",
+      "pickupWindow": "2026-08-22 08:00 - 10:00 EST",
+      "deliveryWindow": "2026-08-23 14:00 EST",
+      "exception": "Carrier pickup delayed by 3.5 hours due to dispatch error",
+      "value": "$1,450.00"
+    },
+    {
+      "id": "ORD-1002",
+      "customerId": "CUST-102",
+      "customerName": "LumenWorks Inc.",
+      "carrier": "Apex Logistics Express",
+      "status": "In Transit",
+      "pickupWindow": "2026-08-22 09:00 - 11:00 EST",
+      "deliveryWindow": "2026-08-23 11:00 EST",
+      "exception": null,
+      "value": "$890.00"
+    }
+  ],
+  "tickets": [
+    {
+      "id": "T-1042",
+      "customerId": "CUST-101",
+      "customerName": "Northstar Logistics",
+      "subject": "ORD-1001 Cancellation Fee & Late Pickup Escalation",
+      "severity": "High",
+      "status": "In Progress",
+      "slaRemaining": "0h 42m (At Risk)",
+      "assignedTeam": "Operations Escalations",
+      "orderId": "ORD-1001"
+    }
+  ]
+}

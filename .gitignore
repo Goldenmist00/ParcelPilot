@@ -1,0 +1,43 @@
+# Dependencies
+node_modules/
+frontend/node_modules/
+.pnp
+.pnp.js
+
+# Testing & Cache
+.coverage
+*.lcov
+.cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+
+# Next.js Build
+frontend/.next/
+frontend/out/
+frontend/build/
+
+# Python Virtual Envs
+venv/
+.venv/
+env/
+
+# Data & Database persistent stores
+data/chroma_db/
+
+# Production & Environment files
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+.env.example
+
+# IDE & OS files
+.DS_Store
+*.pem
+.vscode/
+.idea/
+Thumbs.db

@@ -1,0 +1,65 @@
+{
+  "DOC-AGREEMENT-NORTHSTAR": {
+    "doc_id": "DOC-AGREEMENT-NORTHSTAR",
+    "title": "Northstar Logistics Enterprise Agreement",
+    "source_type": "customer_agreement",
+    "status": "current",
+    "version": "v2.4",
+    "customer_scope": "Northstar",
+    "authority_rank": 0
+  },
+  "DOC-AGREEMENT-LUMENWORKS": {
+    "doc_id": "DOC-AGREEMENT-LUMENWORKS",
+    "title": "LumenWorks Master Service Agreement",
+    "source_type": "customer_agreement",
+    "status": "current",
+    "version": "v1.8",
+    "customer_scope": "LumenWorks",
+    "authority_rank": 0
+  },
+  "DOC-SOP-CREDIT-V4": {
+    "doc_id": "DOC-SOP-CREDIT-V4",
+    "title": "Cancellation and Service Credit SOP v4",
+    "source_type": "sop",
+    "status": "current",
+    "version": "v4.0",
+    "customer_scope": null,
+    "authority_rank": 1
+  },
+  "DOC-POLICY-V3": {
+    "doc_id": "DOC-POLICY-V3",
+    "title": "ParcelPilot Support Policy v3",
+    "source_type": "general_policy",
+    "status": "current",
+    "version": "v3.0",
+    "customer_scope": null,
+    "authority_rank": 2
+  },
+  "DOC-PRODUCT-GUIDE": {
+    "doc_id": "DOC-PRODUCT-GUIDE",
+    "title": "Product Operations & Integration Guide",
+    "source_type": "product_doc",
+    "status": "current",
+    "version": "v1.5",
+    "customer_scope": null,
+    "authority_rank": 3
+  },
+  "DOC-POLICY-V2": {
+    "doc_id": "DOC-POLICY-V2",
+    "title": "ParcelPilot Support Policy v2 (Outdated)",
+    "source_type": "general_policy",
+    "status": "deprecated",
+    "version": "v2.0",
+    "customer_scope": null,
+    "authority_rank": 99
+  },
+  "DOC-SOP-CREDIT-V3": {
+    "doc_id": "DOC-SOP-CREDIT-V3",
+    "title": "Cancellation & Credit SOP v3 (Legacy)",
+    "source_type": "sop",
+    "status": "deprecated",
+    "version": "v3.0",
+    "customer_scope": null,
+    "authority_rank": 99
+  }
+}
