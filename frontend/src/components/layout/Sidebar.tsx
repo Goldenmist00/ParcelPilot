@@ -83,12 +83,19 @@ function SidebarContent() {
     router.push(`/support?id=${invId}`);
   };
 
-  const filteredInvestigations = investigations.filter(
-    (inv) =>
+  const filteredInvestigations = investigations.filter((inv) => {
+    const matchesSearch =
       inv.title.toLowerCase().includes(historySearch.toLowerCase()) ||
       inv.customerName.toLowerCase().includes(historySearch.toLowerCase()) ||
-      inv.id.toLowerCase().includes(historySearch.toLowerCase())
-  );
+      inv.id.toLowerCase().includes(historySearch.toLowerCase());
+
+    const isForActiveWorkspace =
+      inv.customerId === activeWorkspace.accountId ||
+      inv.customerId === activeWorkspace.customerId ||
+      inv.customerName?.toLowerCase().includes(activeWorkspace.shortName.toLowerCase());
+
+    return historySearch ? matchesSearch : (matchesSearch && isForActiveWorkspace);
+  });
 
   // Drag-to-resize handlers
   const handleMouseDown = (e: React.MouseEvent) => {
@@ -121,28 +128,28 @@ function SidebarContent() {
     <aside
       style={{ width: sidebarOpen ? `${sidebarWidth}px` : '60px' }}
       className={clsx(
-        'shrink-0 bg-zinc-950 border-r border-zinc-800/80 flex flex-col h-screen select-none font-sans text-xs relative transition-all duration-150 ease-out z-30',
+        'shrink-0 bg-[#111214] border-r border-[#282c34] flex flex-col h-screen select-none font-sans text-xs relative transition-all duration-150 ease-out z-30',
         isDragging && 'transition-none select-none'
       )}
     >
       {/* Top Header & Brand */}
-      <div className="h-12 px-3 border-b border-zinc-800/80 flex items-center justify-between shrink-0">
+      <div className="h-12 px-3 border-b border-[#282c34] flex items-center justify-between shrink-0">
         {sidebarOpen ? (
           <>
             <Link href="/support" className="flex items-center gap-2.5 group min-w-0">
-              <div className="w-7 h-7 rounded bg-zinc-900 border border-zinc-700/80 flex items-center justify-center text-emerald-400 group-hover:border-emerald-500/50 transition-colors shrink-0">
+              <div className="w-7 h-7 rounded bg-[#17191c] border border-[#282c34] flex items-center justify-center text-emerald-400 group-hover:border-emerald-500/50 transition-colors shrink-0 shadow-xs">
                 <Compass className="w-4 h-4" />
               </div>
               <div className="flex flex-col truncate">
                 <span className="font-semibold tracking-tight text-zinc-100 text-sm">
-                  ParcelPilot <span className="text-zinc-500 font-mono text-xs">AI</span>
+                  ParcelPilot <span className="text-emerald-400 font-mono text-xs">AI</span>
                 </span>
               </div>
             </Link>
             <Tooltip content="Collapse Sidebar" shortcut="⌘B" side="right">
               <button
                 onClick={toggleSidebar}
-                className="p-1 rounded hover:bg-zinc-900 text-zinc-400 hover:text-zinc-200 transition-colors shrink-0"
+                className="p-1 rounded hover:bg-[#17191c] text-zinc-400 hover:text-emerald-400 transition-colors shrink-0"
               >
                 <PanelLeftClose className="w-4 h-4" />
               </button>
@@ -152,7 +159,7 @@ function SidebarContent() {
           <Tooltip content="Expand Sidebar" shortcut="⌘B" side="right" className="mx-auto">
             <button
               onClick={toggleSidebar}
-              className="p-1.5 rounded hover:bg-zinc-900 text-zinc-400 hover:text-zinc-200 transition-colors"
+              className="p-1.5 rounded hover:bg-[#17191c] text-zinc-400 hover:text-emerald-400 transition-colors"
             >
               <PanelLeftOpen className="w-4 h-4 text-emerald-400" />
             </button>
@@ -162,10 +169,10 @@ function SidebarContent() {
 
       {/* Workspace Selector (Expanded only) */}
       {sidebarOpen && (
-        <div className="p-2 border-b border-zinc-800/80 relative">
+        <div className="p-2 border-b border-[#282c34] relative">
           <button
             onClick={() => setIsWorkspaceMenuOpen(!isWorkspaceMenuOpen)}
-            className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-zinc-900/80 border border-zinc-800 hover:border-zinc-700 text-zinc-200 transition-all text-left group"
+            className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-[#17191c] border border-[#282c34] hover:border-emerald-500/40 text-zinc-200 transition-all text-left group shadow-xs"
           >
             <div className="flex items-center gap-2 truncate min-w-0">
               <Building2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
@@ -179,8 +186,8 @@ function SidebarContent() {
 
           {/* Workspace Dropdown Popover */}
           {isWorkspaceMenuOpen && (
-            <div className="absolute top-full left-2 right-2 mt-1 bg-zinc-900 border border-zinc-800 rounded-xl shadow-2xl z-50 p-1 space-y-1 animate-in fade-in zoom-in-95 duration-100 font-sans">
-              <div className="px-2 py-1 text-[10px] font-mono text-zinc-500 uppercase tracking-wider border-b border-zinc-800/60 flex items-center justify-between">
+            <div className="absolute top-full left-2 right-2 mt-1 bg-[#17191c] border border-[#282c34] rounded-xl shadow-2xl z-50 p-1 space-y-1 animate-in fade-in zoom-in-95 duration-100 font-sans">
+              <div className="px-2 py-1 text-[10px] font-mono text-zinc-500 uppercase tracking-wider border-b border-[#282c34] flex items-center justify-between">
                 <span>Select Enterprise Tenant</span>
                 <span className="text-emerald-400 font-semibold">{allWorkspaces.length} active</span>
               </div>
@@ -193,10 +200,25 @@ function SidebarContent() {
                     onClick={() => {
                       setActiveWorkspace(ws);
                       setIsWorkspaceMenuOpen(false);
+
+                      // Switch to corresponding tenant investigation or open new workspace
+                      const matchingInv = investigations.find((i) =>
+                        i.customerId === ws.accountId ||
+                        i.customerId === ws.customerId ||
+                        i.customerName?.toLowerCase().includes(ws.shortName.toLowerCase())
+                      );
+
+                      if (matchingInv) {
+                        setSelectedInvId(matchingInv.id);
+                        router.push(`/support?id=${matchingInv.id}`);
+                      } else {
+                        setSelectedInvId(null);
+                        router.push('/support?new=true');
+                      }
                     }}
                     className={clsx(
                       'w-full flex items-center justify-between p-2 rounded-lg text-left transition-all text-xs group',
-                      isActive ? 'bg-zinc-800/90 text-zinc-100' : 'hover:bg-zinc-800/50 text-zinc-300'
+                      isActive ? 'bg-[#1e2126] text-zinc-100 border border-emerald-500/30' : 'hover:bg-[#1e2126]/60 text-zinc-300'
                     )}
                   >
                     <div className="flex items-center gap-2 truncate min-w-0">
@@ -218,20 +240,20 @@ function SidebarContent() {
       )}
 
       {/* Primary Action Button (+ New Investigation) */}
-      <div className={clsx('p-2 border-b border-zinc-800/80', !sidebarOpen && 'flex justify-center')}>
+      <div className={clsx('p-2 border-b border-[#282c34]', !sidebarOpen && 'flex justify-center')}>
         {sidebarOpen ? (
           <button
             onClick={handleNewInvestigation}
-            className="w-full flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-zinc-950 font-semibold py-1.5 px-3 rounded shadow-sm transition-all text-xs"
+            className="w-full flex items-center justify-center gap-2 bg-emerald-500 hover:bg-emerald-400 text-black font-semibold py-1.5 px-3 rounded shadow-xs shadow-emerald-500/20 transition-all text-xs"
           >
-            <Plus className="w-4 h-4" />
+            <Plus className="w-4 h-4 font-bold" />
             <span>New Investigation</span>
           </button>
         ) : (
           <Tooltip content="New Investigation" side="right">
             <button
               onClick={handleNewInvestigation}
-              className="w-9 h-9 rounded bg-emerald-600 hover:bg-emerald-500 text-zinc-950 flex items-center justify-center transition-all shadow-sm"
+              className="w-9 h-9 rounded bg-emerald-500 hover:bg-emerald-400 text-black flex items-center justify-center transition-all shadow-xs shadow-emerald-500/20"
             >
               <Plus className="w-5 h-5 font-bold" />
             </button>
@@ -261,8 +283,8 @@ function SidebarContent() {
                     className={clsx(
                       'w-9 h-9 rounded flex items-center justify-center transition-all my-0.5',
                       isActive
-                        ? 'bg-zinc-900 text-emerald-400 border border-emerald-500/50 shadow-sm'
-                        : 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900/60'
+                        ? 'bg-[#17191c] text-emerald-400 border border-emerald-500/50 shadow-sm'
+                        : 'text-zinc-400 hover:text-zinc-100 hover:bg-[#17191c]/60'
                     )}
                   >
                     <Icon className="w-4 h-4" />
@@ -278,8 +300,8 @@ function SidebarContent() {
                 className={clsx(
                   'flex items-center justify-between px-2.5 py-1.5 rounded transition-all group font-medium text-xs',
                   isActive
-                    ? 'bg-zinc-900 text-zinc-100 border-l-2 border-emerald-500 font-semibold shadow-xs'
-                    : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/60'
+                    ? 'bg-[#17191c] text-emerald-300 border-l-2 border-emerald-500 font-semibold shadow-xs'
+                    : 'text-zinc-400 hover:text-zinc-200 hover:bg-[#17191c]/60'
                 )}
               >
                 <div className="flex items-center gap-2.5 truncate">
@@ -291,8 +313,8 @@ function SidebarContent() {
                     className={clsx(
                       'text-[10px] font-mono px-1.5 py-0.2 rounded border shrink-0',
                       item.badge.includes('Risk') || item.badge.includes('Active')
-                        ? 'bg-rose-950/60 text-rose-300 border-rose-800/60'
-                        : 'bg-zinc-800 text-zinc-400 border-zinc-700'
+                        ? 'bg-amber-950/40 text-amber-300 border-amber-800/50'
+                        : 'bg-[#17191c] text-zinc-400 border-[#282c34]'
                     )}
                   >
                     {item.badge}
@@ -305,7 +327,7 @@ function SidebarContent() {
 
         {/* INVESTIGATIONS HISTORY SECTION */}
         {sidebarOpen ? (
-          <div className="pt-2 border-t border-zinc-800/80 space-y-2">
+          <div className="pt-2 border-t border-[#282c34] space-y-2">
             <div className="flex items-center justify-between px-2">
               <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500">
                 Investigations ({filteredInvestigations.length})
@@ -313,7 +335,7 @@ function SidebarContent() {
             </div>
 
             {/* History Search Box */}
-            <div className="flex items-center gap-2 px-2.5 py-1.5 rounded bg-zinc-900/60 border border-zinc-800 text-zinc-400">
+            <div className="flex items-center gap-2 px-2.5 py-1.5 rounded bg-[#17191c] border border-[#282c34] text-zinc-400 shadow-xs">
               <Search className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
               <input
                 type="text"
@@ -340,16 +362,16 @@ function SidebarContent() {
                       className={clsx(
                         'w-full text-left p-2 rounded transition-all group flex flex-col gap-0.5 border text-xs',
                         isSelected
-                          ? 'bg-zinc-900 border-zinc-700/80 border-l-2 border-l-emerald-500 font-semibold shadow-xs'
-                          : 'bg-transparent border-transparent hover:bg-zinc-900/50 hover:border-zinc-800/50'
+                          ? 'bg-[#1e2126] border-[#282c34] border-l-2 border-l-emerald-500 font-semibold shadow-xs'
+                          : 'bg-transparent border-transparent hover:bg-[#17191c] hover:border-[#282c34]'
                       )}
                     >
                       <div className="flex items-center justify-between gap-1.5">
-                        <span className={clsx('truncate text-[11px]', isSelected ? 'text-zinc-100 font-semibold' : 'text-zinc-300 group-hover:text-zinc-100')}>
+                        <span className={clsx('truncate text-[11px]', isSelected ? 'text-emerald-300 font-semibold' : 'text-zinc-300 group-hover:text-zinc-100')}>
                           {inv.title}
                         </span>
                         {inv.unread && (
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0 shadow-xs shadow-emerald-400/50" />
                         )}
                       </div>
                       <div className="flex items-center justify-between text-[10px] text-zinc-500 font-mono">
@@ -364,7 +386,7 @@ function SidebarContent() {
           </div>
         ) : (
           /* Collapsed History Icon Rail */
-          <div className="pt-2 border-t border-zinc-800 flex flex-col items-center gap-1.5">
+          <div className="pt-2 border-t border-[#282c34] flex flex-col items-center gap-1.5">
             {investigations.map((inv) => {
               const isSelected = pathname.startsWith('/support') && inv.id === selectedInvId;
               return (
@@ -374,8 +396,8 @@ function SidebarContent() {
                     className={clsx(
                       'w-8 h-8 rounded flex items-center justify-center font-mono text-[10px] transition-all relative',
                       isSelected
-                        ? 'bg-emerald-950 text-emerald-300 border border-emerald-800 font-bold shadow-xs'
-                        : 'bg-zinc-900 text-zinc-400 border border-zinc-800 hover:text-zinc-200'
+                        ? 'bg-emerald-950/60 text-emerald-300 border border-emerald-800 font-bold shadow-xs'
+                        : 'bg-[#17191c] text-zinc-400 border border-[#282c34] hover:text-zinc-200'
                     )}
                   >
                     <Compass className="w-3.5 h-3.5" />
@@ -391,16 +413,16 @@ function SidebarContent() {
       </div>
 
       {/* Fixed User Profile Footer */}
-      <div className="p-2 border-t border-zinc-800/80 bg-zinc-950 relative shrink-0">
+      <div className="p-2 border-t border-[#282c34] bg-[#111214] relative shrink-0">
         {/* User Popup Menu */}
         {isUserMenuOpen && (
-          <div className="absolute bottom-full left-2 right-2 mb-2 bg-zinc-900 border border-zinc-800 rounded-lg p-1.5 shadow-xl text-xs font-sans space-y-0.5 animate-in fade-in zoom-in-95 duration-100 z-50">
+          <div className="absolute bottom-full left-2 right-2 mb-2 bg-[#17191c] border border-[#282c34] rounded-lg p-1.5 shadow-2xl text-xs font-sans space-y-0.5 animate-in fade-in zoom-in-95 duration-100 z-50">
             <button
               onClick={() => {
                 setIsUserMenuOpen(false);
                 router.push('/settings');
               }}
-              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded hover:bg-zinc-800 text-zinc-300 hover:text-zinc-100 text-left"
+              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded hover:bg-[#1e2126] text-zinc-300 hover:text-zinc-100 text-left"
             >
               <User className="w-3.5 h-3.5 text-zinc-400" />
               <span>Profile & Settings</span>
@@ -410,12 +432,12 @@ function SidebarContent() {
                 setIsUserMenuOpen(false);
                 router.push('/settings');
               }}
-              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded hover:bg-zinc-800 text-zinc-300 hover:text-zinc-100 text-left"
+              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded hover:bg-[#1e2126] text-zinc-300 hover:text-zinc-100 text-left"
             >
               <Sliders className="w-3.5 h-3.5 text-zinc-400" />
               <span>Preferences</span>
             </button>
-            <div className="h-px bg-zinc-800 my-1" />
+            <div className="h-px bg-[#282c34] my-1" />
             <button
               onClick={() => setIsUserMenuOpen(false)}
               className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded hover:bg-rose-950/60 text-rose-400 text-left"
@@ -429,9 +451,9 @@ function SidebarContent() {
         {sidebarOpen ? (
           <div
             onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
-            className="flex items-center gap-2.5 p-1.5 rounded hover:bg-zinc-900 transition-colors cursor-pointer"
+            className="flex items-center gap-2.5 p-1.5 rounded hover:bg-[#17191c] transition-colors cursor-pointer"
           >
-            <div className="w-7 h-7 rounded-full bg-zinc-800 border border-zinc-700 flex items-center justify-center text-zinc-300 shrink-0">
+            <div className="w-7 h-7 rounded-full bg-[#1e2126] border border-[#282c34] flex items-center justify-center text-zinc-300 shrink-0">
               <UserCheck className="w-3.5 h-3.5 text-emerald-400" />
             </div>
             <div className="flex flex-col min-w-0 flex-1">
@@ -444,7 +466,7 @@ function SidebarContent() {
           <Tooltip content="Alex Rivera (Tier 2)" side="right" className="w-full justify-center">
             <div
               onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
-              className="w-8 h-8 rounded-full bg-zinc-800 border border-zinc-700 flex items-center justify-center text-zinc-300 cursor-pointer hover:border-emerald-500/50 transition-colors"
+              className="w-8 h-8 rounded-full bg-[#1e2126] border border-[#282c34] flex items-center justify-center text-zinc-300 cursor-pointer hover:border-emerald-500/50 transition-colors"
             >
               <UserCheck className="w-4 h-4 text-emerald-400" />
             </div>
@@ -458,8 +480,8 @@ function SidebarContent() {
           onMouseDown={handleMouseDown}
           onDoubleClick={handleDoubleClickReset}
           className={clsx(
-            'absolute top-0 right-0 w-1.5 h-full cursor-col-resize hover:bg-emerald-500/50 transition-colors z-20',
-            isDragging && 'bg-emerald-500'
+            'absolute top-0 right-0 w-1.5 h-full cursor-col-resize hover:bg-amber-500/50 transition-colors z-20',
+            isDragging && 'bg-amber-500'
           )}
           title="Drag to resize sidebar (Double click to reset)"
         />

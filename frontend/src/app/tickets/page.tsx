@@ -41,24 +41,30 @@ export default function TicketsPage() {
   });
 
   const handleInvestigate = (t: Ticket) => {
-    router.push(`/support?id=INV-1001`);
+    if (t.customerId?.includes('LUMEN') || t.customerName?.includes('Lumen')) {
+      router.push(`/support?id=INV-1002`);
+    } else if (t.customerId?.includes('APEX') || t.customerName?.includes('Apex')) {
+      router.push(`/support?id=INV-1004`);
+    } else {
+      router.push(`/support?id=INV-1001`);
+    }
   };
 
   return (
-    <div className="flex-1 flex flex-col h-full w-full bg-zinc-950 overflow-hidden font-sans text-xs select-none">
+    <div className="flex-1 flex flex-col h-full w-full bg-[#111214] overflow-hidden font-sans text-xs select-none">
       {/* Top Header & Filter Bar */}
-      <div className="p-4 border-b border-zinc-800/80 bg-zinc-950 space-y-3 shrink-0">
+      <div className="p-4 border-b border-[#282c34] bg-[#111214] space-y-3 shrink-0">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <TicketIcon className="w-5 h-5 text-amber-400" />
+            <TicketIcon className="w-5 h-5 text-emerald-400" />
             <h1 className="text-base font-semibold text-zinc-100 tracking-tight">Support Tickets Directory</h1>
-            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-400">
+            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#17191c] border border-[#282c34] text-zinc-400">
               {filteredTickets.length} Tickets
             </span>
           </div>
           <Link
             href="/support"
-            className="py-1.5 px-3 rounded bg-emerald-600 hover:bg-emerald-500 text-zinc-950 font-semibold flex items-center gap-1.5 transition-all text-xs"
+            className="py-1.5 px-3 rounded bg-emerald-500 hover:bg-emerald-400 text-black font-semibold flex items-center gap-1.5 transition-all text-xs shadow-xs shadow-emerald-500/20"
           >
             <Compass className="w-3.5 h-3.5" />
             <span>AI Investigation Workspace</span>
@@ -68,7 +74,7 @@ export default function TicketsPage() {
         {/* Filter Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
           {/* Search Box */}
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-400 w-80">
+          <div className="flex items-center gap-2 px-3 py-1.5 rounded bg-[#17191c] border border-[#282c34] text-zinc-400 w-80 shadow-xs">
             <Search className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
             <input
               type="text"
@@ -85,7 +91,7 @@ export default function TicketsPage() {
             <select
               value={severityFilter}
               onChange={(e) => setSeverityFilter(e.target.value)}
-              className="bg-zinc-900 border border-zinc-800 text-zinc-300 rounded px-2.5 py-1.5 focus:outline-none text-xs"
+              className="bg-[#17191c] border border-[#282c34] text-zinc-300 rounded px-2.5 py-1.5 focus:outline-none text-xs"
             >
               <option value="ALL">All Severities</option>
               <option value="High">High Severity</option>
@@ -97,7 +103,7 @@ export default function TicketsPage() {
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="bg-zinc-900 border border-zinc-800 text-zinc-300 rounded px-2.5 py-1.5 focus:outline-none text-xs"
+              className="bg-[#17191c] border border-[#282c34] text-zinc-300 rounded px-2.5 py-1.5 focus:outline-none text-xs"
             >
               <option value="ALL">All Statuses</option>
               <option value="In Progress">In Progress</option>
@@ -111,8 +117,8 @@ export default function TicketsPage() {
               onClick={() => setAtRiskOnly(!atRiskOnly)}
               className={`py-1.5 px-2.5 rounded border text-xs font-mono transition-all ${
                 atRiskOnly
-                  ? 'bg-rose-950 text-rose-300 border-rose-800 font-semibold'
-                  : 'bg-zinc-900 text-zinc-400 border-zinc-800 hover:text-zinc-200'
+                  ? 'bg-amber-950/80 text-amber-300 border-amber-800 font-semibold'
+                  : 'bg-[#17191c] text-zinc-400 border-[#282c34] hover:text-zinc-200'
               }`}
             >
               At Risk SLA Only
@@ -124,7 +130,7 @@ export default function TicketsPage() {
       {/* Production-Quality High-Density Table */}
       <div className="flex-1 overflow-y-auto">
         <table className="w-full text-left border-collapse font-sans text-xs">
-          <thead className="sticky top-0 bg-zinc-950 border-b border-zinc-800 text-zinc-500 font-mono text-[10px] uppercase tracking-wider select-none z-10">
+          <thead className="sticky top-0 bg-[#111214] border-b border-[#282c34] text-zinc-500 font-mono text-[10px] uppercase tracking-wider select-none z-10">
             <tr>
               <th className="py-2.5 px-4 font-medium">Ticket ID</th>
               <th className="py-2.5 px-4 font-medium">Customer</th>
@@ -136,7 +142,7 @@ export default function TicketsPage() {
               <th className="py-2.5 px-4 font-medium text-right">Actions</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-zinc-800/60 text-zinc-300">
+          <tbody className="divide-y divide-[#282c34]/80 text-zinc-300">
             {filteredTickets.length === 0 ? (
               <tr>
                 <td colSpan={8} className="py-12 text-center text-zinc-500 font-mono text-xs">
@@ -147,7 +153,7 @@ export default function TicketsPage() {
               filteredTickets.map((t) => (
                 <tr
                   key={t.id}
-                  className="hover:bg-zinc-900/60 transition-colors group cursor-pointer"
+                  className="hover:bg-[#17191c] transition-colors group cursor-pointer"
                   onClick={() => router.push(`/tickets/${t.id}`)}
                 >
                   <td className="py-3 px-4 font-mono font-semibold text-zinc-100">{t.id}</td>
@@ -160,7 +166,7 @@ export default function TicketsPage() {
                     <StatusBadge status={t.status} />
                   </td>
                   <td className="py-3 px-4 font-mono text-[11px]">
-                    <div className={`flex items-center gap-1 ${t.slaIsAtRisk ? 'text-rose-400 font-semibold' : 'text-zinc-400'}`}>
+                    <div className={`flex items-center gap-1 ${t.slaIsAtRisk ? 'text-amber-400 font-semibold' : 'text-zinc-400'}`}>
                       <Clock className="w-3 h-3" />
                       <span>{t.slaRemaining}</span>
                     </div>
@@ -169,7 +175,7 @@ export default function TicketsPage() {
                   <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
                     <button
                       onClick={() => handleInvestigate(t)}
-                      className="py-1 px-2.5 rounded bg-zinc-900 border border-zinc-800 hover:border-emerald-500/50 hover:bg-zinc-800 text-zinc-300 hover:text-emerald-400 font-medium transition-all text-[11px] inline-flex items-center gap-1"
+                      className="py-1 px-2.5 rounded bg-[#17191c] border border-[#282c34] hover:border-emerald-500/50 hover:bg-[#1e2126] text-zinc-300 hover:text-emerald-400 font-medium transition-all text-[11px] inline-flex items-center gap-1 shadow-xs"
                     >
                       <span>Investigate with AI</span>
                       <ArrowRight className="w-3 h-3" />

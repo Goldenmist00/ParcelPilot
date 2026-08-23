@@ -9,6 +9,7 @@ import {
   ToolCall,
   Source
 } from '../types';
+import { mockInvestigations } from '../mock/data';
 
 // API Base URL from environment or default to local FastAPI backend
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:8000/api/v1';
@@ -41,7 +42,7 @@ const INITIAL_CUSTOMERS: Customer[] = [
     agreementName: 'LumenWorks Master Service Agreement',
     agreementVersion: 'v1.8',
     agreementEffectiveDate: '2023-06-01',
-    feeWaiverClause: 'Standard support policy cancellation guidelines',
+    feeWaiverClause: 'Standard support policy cancellation guidelines (4h threshold for service credits)',
     openTicketsCount: 1,
     recentOrdersCount: 1,
     attentionState: 'Requires Attention',
@@ -100,6 +101,22 @@ const INITIAL_ORDERS: Order[] = [
     itemsCount: 18,
     origin: 'Dallas Hub (DFW-02)',
     destination: 'Atlanta Hub (ATL-01)'
+  },
+  {
+    id: 'ORD-1003',
+    customerId: 'ACC-APEX-003',
+    customerName: 'Apex Global Supply',
+    carrier: 'Apex Express Lines',
+    status: 'Delivered',
+    pickupWindow: '2 days ago, 09:00 UTC',
+    deliveryWindow: 'Yesterday, 17:00 UTC',
+    scheduledPickup: '2 days ago, 09:00 UTC',
+    actualPickup: '2 days ago, 09:10 UTC',
+    exception: null,
+    value: '$8,450.00',
+    itemsCount: 12,
+    origin: 'New York Hub (JFK-01)',
+    destination: 'Boston Fulfillment (BOS-02)'
   }
 ];
 
@@ -138,6 +155,24 @@ const INITIAL_TICKETS: Ticket[] = [
     timeline: [
       { time: '10:00', event: 'Ticket opened by customer portal', author: 'Customer' }
     ]
+  },
+  {
+    id: 'T-1044',
+    customerId: 'ACC-APEX-003',
+    customerName: 'Apex Global Supply',
+    orderId: 'ORD-1003',
+    subject: 'Standard invoice and delivery confirmation query',
+    severity: 'Low',
+    status: 'Resolved',
+    slaRemaining: 'Met SLA',
+    slaIsAtRisk: false,
+    assignedTeam: 'Tier 1 Support',
+    createdAt: 'Yesterday, 14:00',
+    lastActivity: 'Yesterday',
+    timeline: [
+      { time: '14:00', event: 'Ticket opened by customer', author: 'Customer' },
+      { time: '16:00', event: 'Resolved by Tier 1 Support', author: 'Agent' }
+    ]
   }
 ];
 
@@ -157,7 +192,7 @@ const INITIAL_ISSUES: Issue[] = [
 ];
 
 class ParcelPilotApiService {
-  private investigations: Investigation[] = [];
+  private investigations: Investigation[] = [...mockInvestigations];
   private cachedCustomers: Customer[] = INITIAL_CUSTOMERS;
   private cachedOrders: Order[] = INITIAL_ORDERS;
   private cachedTickets: Ticket[] = INITIAL_TICKETS;
@@ -346,21 +381,21 @@ class ParcelPilotApiService {
     ]);
 
     const relatedCustomer = customerId
-      ? customers.find((c) => c.id === customerId || c.accountId === customerId)
+      ? customers.find((c) => c.id === customerId || c.accountId === customerId || c.name.toLowerCase().includes(customerId.toLowerCase()))
       : customers[0];
     const relatedOrder = orderId
       ? orders.find((o) => o.id === orderId)
-      : orders.find((o) => o.customerId === relatedCustomer?.id);
+      : orders.find((o) => o.customerId === relatedCustomer?.id || o.customerId === relatedCustomer?.accountId);
     const relatedTicket = ticketId
       ? tickets.find((t) => t.id === ticketId)
-      : tickets.find((t) => t.customerId === relatedCustomer?.id);
+      : tickets.find((t) => t.customerId === relatedCustomer?.id || t.customerId === relatedCustomer?.accountId);
 
     if (!targetInv) {
       targetInv = {
         id: existingId || `INV-${Math.floor(1000 + Math.random() * 9000)}`,
         title: query.length > 36 ? query.substring(0, 36) + '...' : query,
-        customerId: relatedCustomer?.id || 'ACC-NORTHSTAR-001',
-        customerName: relatedCustomer?.name || 'Northstar Logistics',
+        customerId: relatedCustomer?.accountId || relatedCustomer?.id || 'ACC-NORTHSTAR-001',
+        customerName: relatedCustomer?.name || 'Customer Operations',
         orderId: relatedOrder?.id || 'ORD-1001',
         ticketId: relatedTicket?.id || 'T-1042',
         lastActivity: 'Just now',
@@ -405,8 +440,8 @@ class ParcelPilotApiService {
         body: JSON.stringify({
           query,
           investigation_id: targetInv.id,
-          requesting_scope: relatedCustomer?.name || 'Northstar',
-          customer_id: customerId || relatedCustomer?.id,
+          requesting_scope: relatedCustomer?.name || targetInv.customerName || 'Northstar',
+          customer_id: customerId || relatedCustomer?.accountId || relatedCustomer?.id,
           order_id: orderId || relatedOrder?.id,
           ticket_id: ticketId || relatedTicket?.id,
           history: historyPayload

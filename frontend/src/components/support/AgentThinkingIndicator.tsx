@@ -72,7 +72,7 @@ export const AgentThinkingIndicator: React.FC = () => {
               <div key={step.id} className="relative pl-7 pb-4 group animate-in fade-in slide-in-from-top-1 duration-200">
                 {/* Connecting Vertical Line */}
                 {!isLast && (
-                  <div className="absolute left-[11px] top-4.5 bottom-0 w-px bg-zinc-800/80" />
+                  <div className="absolute left-[11px] top-4.5 bottom-0 w-px bg-[#282c34]" />
                 )}
 
                 {/* Left Node Icon */}
@@ -81,8 +81,8 @@ export const AgentThinkingIndicator: React.FC = () => {
                     className={clsx(
                       'w-5.5 h-5.5 rounded-full flex items-center justify-center transition-all',
                       isLast
-                        ? 'text-emerald-400 bg-zinc-900 border border-emerald-500/40 shadow-sm shadow-emerald-500/10'
-                        : 'text-zinc-500 bg-zinc-900/60 border border-zinc-800'
+                        ? 'text-emerald-400 bg-[#17191c] border border-emerald-500/50 shadow-sm shadow-emerald-500/20'
+                        : 'text-zinc-500 bg-[#17191c]/60 border border-[#282c34]'
                     )}
                   >
                     <Icon className={clsx('w-3 h-3', isLast && 'animate-pulse')} />
@@ -92,14 +92,14 @@ export const AgentThinkingIndicator: React.FC = () => {
                 {/* Step Content */}
                 <div className="space-y-0.5 pt-0.5">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className={clsx('font-medium text-[12.5px] transition-colors', isLast ? 'text-zinc-200' : 'text-zinc-400')}>
+                    <span className={clsx('font-medium text-[12.5px] transition-colors', isLast ? 'text-emerald-300' : 'text-zinc-400')}>
                       {step.title}
                     </span>
                     <span className="text-[11px] font-mono text-zinc-500">
                       {step.category}
                     </span>
                   </div>
-                  <p className={clsx('text-[11.5px] leading-relaxed transition-colors', isLast ? 'text-zinc-400' : 'text-zinc-600 line-clamp-1')}>
+                  <p className={clsx('text-[11.5px] leading-relaxed transition-colors', isLast ? 'text-zinc-300' : 'text-zinc-600 line-clamp-1')}>
                     {step.detail}
                   </p>
                 </div>
