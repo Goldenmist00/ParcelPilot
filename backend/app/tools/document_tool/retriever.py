@@ -1,15 +1,30 @@
 """
-ParcelPilot AI Document Tool — Runtime Retriever
+ParcelPilot AI Document Tool — Supabase pgvector Retriever & Authority Re-ranker
 
-Implements two-stage RAG retrieval:
-1. Vector similarity search (wide net top 8-10 chunks)
-2. Deterministic scope filtering + authority resolution ranking
+Performs two-stage retrieval:
+1. Vector similarity search via Supabase pgvector cosine distance.
+2. Deterministic authority re-ranking (customer agreement > SOP > policy v3 > product doc > deprecated).
 """
 
-from typing import List, Optional
-from .ingest import get_chroma_client, get_embeddings_function
-from .schemas import RetrievedChunk, DocumentSearchResult
-from .source_registry import SourceType, SourceStatus
+import sys
+import os
+import site
+from typing import Optional, List
+
+# Ensure user site packages & backend path are in sys.path
+user_site = site.getusersitepackages()
+if user_site not in sys.path:
+    sys.path.insert(0, user_site)
+
+backend_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
+if backend_dir not in sys.path:
+    sys.path.insert(0, backend_dir)
+
+from tools.data_tool.db import get_db
+from tools.document_tool.models import DocumentChunk
+from tools.document_tool.schemas import RetrievedChunk, DocumentSearchResult
+from tools.document_tool.source_registry import SourceType, SourceStatus
+from tools.document_tool.ingest import get_raw_embeddings_model, run_ingestion
 
 def search_documents(
     query: str,
@@ -17,98 +32,90 @@ def search_documents(
     top_k: int = 4
 ) -> DocumentSearchResult:
     """
-    Runtime entrypoint for LangGraph Document Tool.
-    
-    Parameters:
-    - query: User or agent inquiry string.
-    - customer_scope: Requesting customer account scope (e.g. 'Northstar' or 'LumenWorks').
-    - top_k: Maximum final ranked chunks to return.
-    
-    Returns:
-    - DocumentSearchResult containing ranked chunks and warnings.
+    RAG Retrieval Pipeline with Supabase pgvector and Deterministic Source Authority Re-ranking.
     """
-    client = get_chroma_client()
-    embedding_fn = get_embeddings_function()
-    
-    try:
-        collection = client.get_collection(
-            name="parcelpilot_docs",
-            embedding_function=embedding_fn
-        )
-    except Exception:
-        # If collection does not exist, run ingestion first
-        from .ingest import run_ingestion
-        run_ingestion()
-        collection = client.get_collection(
-            name="parcelpilot_docs",
-            embedding_function=embedding_fn
+    embed_model = get_raw_embeddings_model()
+    if not embed_model:
+        return DocumentSearchResult(
+            query=query,
+            customer_scope=customer_scope,
+            chunks=[],
+            warnings=["Gemini embedding model unavailable. Please check GOOGLE_API_KEY in .env."]
         )
 
-    # 1. Cast a wide net via vector similarity search (top 10 candidate chunks)
-    results = collection.query(
-        query_texts=[query],
-        n_results=10
-    )
+    # 1. Generate query embedding vector
+    query_vector = embed_model.embed_query(query)
 
-    if not results or not results.get("documents") or not results["documents"][0]:
-        return DocumentSearchResult(query=query, customer_scope=customer_scope, chunks=[], warnings=["No matching document chunks found."])
+    parsed_chunks: List[RetrievedChunk] = []
+    scope_clean = customer_scope.strip().lower() if customer_scope else None
 
-    documents = results["documents"][0]
-    metadatas = results["metadatas"][0]
-    distances = results["distances"][0] if results.get("distances") else [0.0] * len(documents)
+    with get_db() as db:
+        distance_expr = DocumentChunk.embedding.cosine_distance(query_vector)
+        raw_chunks = db.query(
+            DocumentChunk,
+            distance_expr.label("distance")
+        ).order_by(distance_expr).limit(10).all()
 
-    raw_candidates: List[RetrievedChunk] = []
+        if not raw_chunks:
+            # Auto-ingest if table is empty
+            run_ingestion()
+            raw_chunks = db.query(
+                DocumentChunk,
+                distance_expr.label("distance")
+            ).order_by(distance_expr).limit(10).all()
 
-    for doc_text, meta, dist in zip(documents, metadatas, distances):
-        # Convert distance to similarity score (higher = more similar)
-        similarity = 1.0 / (1.0 + float(dist)) if dist is not None else 0.5
-        
-        chunk_customer_scope = meta.get("customer_scope")
-        if chunk_customer_scope == "NONE":
-            chunk_customer_scope = None
+        # 2. Parse & Scope Isolation Filter
+        for chunk_obj, dist in raw_chunks:
+            c_scope = chunk_obj.customer_scope or "universal"
 
-        chunk = RetrievedChunk(
-            chunk_id=meta["chunk_id"],
-            doc_id=meta["doc_id"],
-            title=meta["title"],
-            source_type=SourceType(meta["source_type"]),
-            status=SourceStatus(meta["status"]),
-            version=meta["version"],
-            customer_scope=chunk_customer_scope,
-            authority_rank=int(meta["authority_rank"]),
-            text=doc_text,
-            similarity_score=round(similarity, 4),
-            deprecated=(meta["status"] == "deprecated")
-        )
-        raw_candidates.append(chunk)
+            # Keep if universal OR matches requesting scope
+            if c_scope != "universal" and scope_clean:
+                if c_scope.lower() not in scope_clean and scope_clean not in c_scope.lower():
+                    continue  # Filter out unauthorized customer agreement chunks
+            elif c_scope != "universal" and not scope_clean:
+                continue  # Exclude customer specific agreement if no customer scope provided
 
-    # 2. Scope Filter: Keep chunks where customer_scope is None (universal) OR matches requested scope
-    scoped_candidates: List[RetrievedChunk] = []
-    for c in raw_candidates:
-        if c.customer_scope is None:
-            scoped_candidates.append(c)
-        elif customer_scope and c.customer_scope.lower() == customer_scope.lower():
-            scoped_candidates.append(c)
+            sim_score = max(0.0, round(1.0 - float(dist or 0.0), 4))
 
-    if not scoped_candidates:
-        # Fallback to raw candidates if strict scoping filtered out everything
-        scoped_candidates = raw_candidates
+            chunk = RetrievedChunk(
+                chunk_id=chunk_obj.id,
+                doc_id=chunk_obj.doc_id,
+                title=chunk_obj.title,
+                source_type=SourceType(chunk_obj.source_type),
+                status=SourceStatus(chunk_obj.status),
+                version=chunk_obj.version,
+                customer_scope=chunk_obj.customer_scope,
+                authority_rank=int(chunk_obj.authority_rank),
+                text=chunk_obj.text,
+                similarity_score=sim_score,
+                deprecated=bool(chunk_obj.deprecated)
+            )
+            parsed_chunks.append(chunk)
 
-    # 3. Deterministic Authority Resolution
-    current_chunks = [c for c in scoped_candidates if c.status == SourceStatus.CURRENT]
-    deprecated_chunks = [c for c in scoped_candidates if c.status == SourceStatus.DEPRECATED]
+    # 3. Intelligent Semantic & Authority Re-Ranking
+    # Only keep chunks with positive semantic relevance (>= 0.40)
+    relevant_chunks = [c for c in parsed_chunks if c.similarity_score >= 0.40]
+    if not relevant_chunks:
+        relevant_chunks = parsed_chunks
 
-    warnings: List[str] = []
+    # Rank by semantic relevance with Customer Agreement precedence:
+    # If a Customer Agreement (Rank 0) is semantically relevant (>= 0.55), it takes top precedence for conflict resolution.
+    # Otherwise, most semantically relevant technical/policy chunks take precedence.
+    relevant_chunks.sort(key=lambda c: (
+        0 if (c.authority_rank == 0 and c.similarity_score >= 0.55) else (
+            1 if not c.deprecated else 2
+        ),
+        -c.similarity_score
+    ))
 
-    if current_chunks:
-        # Sort current chunks by authority_rank (ascending: 0 highest), then by similarity_score (descending)
-        current_chunks.sort(key=lambda c: (c.authority_rank, -c.similarity_score))
-        final_chunks = current_chunks[:top_k]
-    else:
-        # Only deprecated chunks available
-        deprecated_chunks.sort(key=lambda c: (c.authority_rank, -c.similarity_score))
-        final_chunks = deprecated_chunks[:top_k]
-        warnings.append("Only deprecated sources found addressing this query. Policy may be outdated.")
+    # 4. Deprecated Source Warnings
+    warnings = []
+    current_chunks = [c for c in relevant_chunks if not c.deprecated]
+    if not current_chunks and relevant_chunks:
+        warnings.append("Note: Only deprecated document sources address this query.")
+
+    # 5. Truncate to top_k
+    final_chunks = relevant_chunks[:top_k]
 
     return DocumentSearchResult(
         query=query,

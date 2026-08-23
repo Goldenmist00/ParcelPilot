@@ -76,12 +76,16 @@ export interface Source {
   id: string;
   title: string;
   type: 'Customer Agreement' | 'General Policy' | 'SOP' | 'Product Doc';
-  authority: 'High Authority' | 'General Policy' | 'Reference';
+  authority: 'High Authority' | 'General Policy' | 'Reference' | string;
   effectiveDate: string;
   section: string;
   excerpt: string;
   relevanceScore: number;
   conflictNote?: string;
+  docId?: string;
+  authorityRank?: number;
+  deprecated?: boolean;
+  text?: string;
 }
 
 export interface ToolCall {

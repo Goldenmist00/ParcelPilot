@@ -2,6 +2,58 @@
 
 import React, { createContext, useContext, useState, useEffect } from 'react';
 
+export interface EnterpriseWorkspace {
+  id: string;
+  name: string;
+  shortName: string;
+  accountId: string;
+  customerId: string;
+  primaryOrderId: string;
+  primaryTicketId: string;
+  tier: string;
+  agreementName: string;
+  badgeColor: string;
+}
+
+export const ENTERPRISE_WORKSPACES: EnterpriseWorkspace[] = [
+  {
+    id: 'northstar',
+    name: 'Northstar Operations',
+    shortName: 'Northstar',
+    accountId: 'ACC-NORTHSTAR-001',
+    customerId: 'CUST-101',
+    primaryOrderId: 'ORD-1001',
+    primaryTicketId: 'T-1042',
+    tier: 'Enterprise Preferred',
+    agreementName: 'Northstar Enterprise Agreement (v2.4)',
+    badgeColor: 'text-emerald-400 bg-emerald-950 border-emerald-800'
+  },
+  {
+    id: 'lumenworks',
+    name: 'LumenWorks Operations',
+    shortName: 'LumenWorks',
+    accountId: 'ACC-LUMEN-002',
+    customerId: 'CUST-102',
+    primaryOrderId: 'ORD-1002',
+    primaryTicketId: 'T-1043',
+    tier: 'Premier',
+    agreementName: 'LumenWorks Master Service Agreement (v1.8)',
+    badgeColor: 'text-indigo-400 bg-indigo-950 border-indigo-800'
+  },
+  {
+    id: 'apex',
+    name: 'Apex Global Operations',
+    shortName: 'Apex Global',
+    accountId: 'ACC-APEX-003',
+    customerId: 'CUST-103',
+    primaryOrderId: 'ORD-1003',
+    primaryTicketId: 'T-1044',
+    tier: 'Standard',
+    agreementName: 'Standard Service Agreement (v1.0)',
+    badgeColor: 'text-amber-400 bg-amber-950 border-amber-800'
+  }
+];
+
 interface PreFocusState {
   sidebarOpen: boolean;
   evidencePanelOpen: boolean;
@@ -14,7 +66,10 @@ interface WorkspaceContextType {
   evidencePanelWidth: number;
   focusMode: boolean;
   evidenceSections: Record<string, boolean>;
+  activeWorkspace: EnterpriseWorkspace;
+  allWorkspaces: EnterpriseWorkspace[];
 
+  setActiveWorkspace: (ws: EnterpriseWorkspace) => void;
   toggleSidebar: () => void;
   toggleEvidencePanel: () => void;
   toggleFocusMode: () => void;
@@ -23,11 +78,12 @@ interface WorkspaceContextType {
   toggleEvidenceSection: (sectionKey: string) => void;
 }
 
-const STORAGE_KEY = 'parcelpilot_workspace_config_v3';
+const STORAGE_KEY = 'parcelpilot_workspace_config_v4';
 
 const WorkspaceContext = createContext<WorkspaceContextType | undefined>(undefined);
 
 export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [activeWorkspace, setActiveWorkspaceState] = useState<EnterpriseWorkspace>(ENTERPRISE_WORKSPACES[0]);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sidebarWidth, setSidebarWidthState] = useState(260);
 
@@ -36,6 +92,13 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const [focusMode, setFocusModeState] = useState(false);
   const [preFocusState, setPreFocusState] = useState<PreFocusState | null>(null);
+
+  const setActiveWorkspace = (ws: EnterpriseWorkspace) => {
+    setActiveWorkspaceState(ws);
+    try {
+      localStorage.setItem('parcelpilot_active_workspace', ws.id);
+    } catch (e) {}
+  };
 
   const [evidenceSections, setEvidenceSections] = useState<Record<string, boolean>>({
     customer: true,
@@ -172,6 +235,9 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         evidencePanelWidth,
         focusMode,
         evidenceSections,
+        activeWorkspace,
+        allWorkspaces: ENTERPRISE_WORKSPACES,
+        setActiveWorkspace,
         toggleSidebar,
         toggleEvidencePanel,
         toggleFocusMode,

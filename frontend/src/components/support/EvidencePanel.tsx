@@ -25,13 +25,15 @@ interface EvidencePanelProps {
   order?: Order;
   ticket?: TicketType;
   sources?: Source[];
+  onSelectEvidence?: (evidence: any) => void;
 }
 
 export const EvidencePanel: React.FC<EvidencePanelProps> = ({
   customer,
   order,
   ticket,
-  sources = []
+  sources = [],
+  onSelectEvidence
 }) => {
   const [isDragging, setIsDragging] = useState(false);
 
@@ -138,22 +140,34 @@ export const EvidencePanel: React.FC<EvidencePanelProps> = ({
             </button>
 
             {evidenceSections.customer && (
-              <div className="p-3 border-t border-zinc-800/80 space-y-2">
+              <div className="p-3 border-t border-zinc-800/80 space-y-2.5">
                 {customer ? (
                   <>
                     <div className="flex items-center justify-between">
                       <span className="font-semibold text-zinc-200 text-xs truncate">{customer.name}</span>
                       <StatusBadge status={customer.attentionState} />
                     </div>
-                    <div className="grid grid-cols-2 gap-1 text-[10px] font-mono text-zinc-400">
-                      <div>Account: <span className="text-zinc-200">{customer.accountId}</span></div>
-                      <div>Tier: <span className="text-zinc-200">{customer.tier}</span></div>
-                      <div>Contract: <span className="text-emerald-400">{customer.contractStatus}</span></div>
-                      <div>Open Tickets: <span className="text-amber-400">{customer.openTicketsCount}</span></div>
+                    <div className="space-y-1.5 text-[10px] font-mono bg-zinc-950/60 p-2.5 rounded-lg border border-zinc-800/80">
+                      <div className="flex justify-between items-center">
+                        <span className="text-zinc-500">Account ID</span>
+                        <span className="text-zinc-200 font-semibold">{customer.accountId}</span>
+                      </div>
+                      <div className="flex justify-between items-center">
+                        <span className="text-zinc-500">Support Tier</span>
+                        <span className="text-zinc-200">{customer.tier}</span>
+                      </div>
+                      <div className="flex justify-between items-center">
+                        <span className="text-zinc-500">Contract Status</span>
+                        <span className="text-emerald-400 font-medium">{customer.contractStatus}</span>
+                      </div>
+                      <div className="flex justify-between items-center">
+                        <span className="text-zinc-500">Open Tickets</span>
+                        <span className="text-amber-400 font-medium">{customer.openTicketsCount}</span>
+                      </div>
                     </div>
-                    <div className="pt-2 border-t border-zinc-800/60 text-[11px] space-y-1">
+                    <div className="pt-1 text-[11px] space-y-1">
                       <span className="text-[10px] font-mono text-zinc-500 uppercase block">Fee Waiver & SLA Clause</span>
-                      <p className="text-zinc-300 font-mono text-[10px] bg-zinc-950 p-2 rounded border border-zinc-800 leading-relaxed">
+                      <p className="text-zinc-300 font-mono text-[10px] bg-zinc-950 p-2 rounded-lg border border-zinc-800 leading-relaxed select-text">
                         {customer.feeWaiverClause}
                       </p>
                     </div>
@@ -179,25 +193,25 @@ export const EvidencePanel: React.FC<EvidencePanelProps> = ({
             </button>
 
             {evidenceSections.order && (
-              <div className="p-3 border-t border-zinc-800/80 space-y-2">
+              <div className="p-3 border-t border-zinc-800/80 space-y-2.5">
                 {order ? (
                   <>
                     <div className="flex items-center justify-between">
                       <span className="font-semibold text-zinc-200 text-xs font-mono">{order.id}</span>
                       <StatusBadge status={order.status} />
                     </div>
-                    <div className="space-y-1 text-[11px]">
-                      <div className="flex justify-between text-zinc-400 text-[10px] font-mono">
-                        <span>Carrier:</span>
-                        <span className="text-zinc-200">{order.carrier}</span>
+                    <div className="space-y-1.5 text-[10px] font-mono bg-zinc-950/60 p-2.5 rounded-lg border border-zinc-800/80">
+                      <div className="flex justify-between items-center">
+                        <span className="text-zinc-500">Carrier</span>
+                        <span className="text-zinc-200 font-medium">{order.carrier}</span>
                       </div>
-                      <div className="flex justify-between text-zinc-400 text-[10px] font-mono">
-                        <span>Pickup:</span>
+                      <div className="flex justify-between items-center">
+                        <span className="text-zinc-500">Pickup</span>
                         <span className="text-zinc-200">{order.scheduledPickup}</span>
                       </div>
                     </div>
                     {order.exception && (
-                      <div className="p-2 rounded bg-amber-950/40 border border-amber-900/60 text-[10px] text-amber-200 space-y-0.5">
+                      <div className="p-2 rounded-lg bg-amber-950/40 border border-amber-900/60 text-[10px] text-amber-200 space-y-0.5">
                         <span className="font-semibold font-mono uppercase text-amber-400 block">Exception</span>
                         <p>{order.exception}</p>
                       </div>
@@ -224,7 +238,7 @@ export const EvidencePanel: React.FC<EvidencePanelProps> = ({
             </button>
 
             {evidenceSections.ticket && (
-              <div className="p-3 border-t border-zinc-800/80 space-y-2">
+              <div className="p-3 border-t border-zinc-800/80 space-y-2.5">
                 {ticket ? (
                   <>
                     <div className="flex items-center justify-between">
@@ -232,12 +246,18 @@ export const EvidencePanel: React.FC<EvidencePanelProps> = ({
                       <SeverityBadge severity={ticket.severity} />
                     </div>
                     <p className="text-xs text-zinc-300 font-medium leading-snug">{ticket.subject}</p>
-                    <div className="flex items-center justify-between pt-1 text-[10px] font-mono text-zinc-400">
-                      <div className="flex items-center gap-1 text-rose-400">
-                        <Clock className="w-3 h-3" />
-                        <span>SLA: {ticket.slaRemaining}</span>
+                    <div className="space-y-1.5 text-[10px] font-mono bg-zinc-950/60 p-2.5 rounded-lg border border-zinc-800/80">
+                      <div className="flex justify-between items-center">
+                        <span className="text-zinc-500">SLA Status</span>
+                        <span className="text-rose-400 font-semibold flex items-center gap-1">
+                          <Clock className="w-3 h-3" />
+                          {ticket.slaRemaining}
+                        </span>
                       </div>
-                      <span>{ticket.assignedTeam}</span>
+                      <div className="flex justify-between items-center">
+                        <span className="text-zinc-500">Assigned Team</span>
+                        <span className="text-zinc-300">{ticket.assignedTeam}</span>
+                      </div>
                     </div>
                   </>
                 ) : (
@@ -266,17 +286,22 @@ export const EvidencePanel: React.FC<EvidencePanelProps> = ({
                   <div className="text-zinc-500 font-mono text-[10px]">No documents retrieved yet</div>
                 ) : (
                   sources.map((src) => (
-                    <div key={src.id} className="p-2 rounded bg-zinc-950 border border-zinc-800 space-y-1">
+                    <div
+                      key={src.id}
+                      onClick={() => onSelectEvidence?.(src)}
+                      className="p-2.5 rounded-lg bg-zinc-950 hover:bg-zinc-900/80 border border-zinc-800 hover:border-emerald-500/50 space-y-1.5 cursor-pointer transition-all group"
+                      title="Click to view full retrieved vector chunk"
+                    >
                       <div className="flex items-center justify-between">
-                        <span className="font-semibold text-zinc-200 text-[11px] truncate flex items-center gap-1">
+                        <span className="font-semibold text-zinc-200 text-[11px] truncate flex items-center gap-1.5 group-hover:text-emerald-300">
                           <FileText className="w-3 h-3 text-emerald-400 shrink-0" />
                           {src.title}
                         </span>
-                        <span className="text-[9px] font-mono px-1 py-0.2 rounded bg-emerald-950 text-emerald-300 border border-emerald-800">
+                        <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-emerald-950 text-emerald-300 border border-emerald-800">
                           {src.authority}
                         </span>
                       </div>
-                      <p className="text-[10px] text-zinc-400 italic bg-zinc-900 p-1.5 rounded border border-zinc-800/60 leading-relaxed">
+                      <p className="text-[10px] text-zinc-400 italic bg-zinc-900 group-hover:bg-zinc-900/80 p-2 rounded border border-zinc-800/60 leading-relaxed select-text line-clamp-3">
                         "{src.excerpt}"
                       </p>
                     </div>

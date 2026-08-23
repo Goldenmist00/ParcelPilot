@@ -26,6 +26,8 @@ env/
 
 # Data & Database persistent stores
 data/chroma_db/
+data/chroma/
+*.db
 
 # Production & Environment files
 .env

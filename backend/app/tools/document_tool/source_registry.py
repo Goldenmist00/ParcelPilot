@@ -1,15 +1,12 @@
 """
-ParcelPilot AI Document Tool — Source Registry Module
+ParcelPilot AI Document Tool — Source Registry & Authority Hierarchy
 
-Defines source metadata schemas, source authority rankings, and loads the
-metadata registry from JSON configuration.
+Defines source metadata, authority ranking rules, and registry mapping for all 6 PDF documents.
 """
 
-import os
-import json
+from typing import Optional, Dict
 from enum import Enum
-from typing import Dict, Optional, List
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 class SourceType(str, Enum):
     GENERAL_POLICY = "general_policy"
@@ -28,36 +25,66 @@ class SourceMeta(BaseModel):
     status: SourceStatus
     version: str
     customer_scope: Optional[str] = None
-    authority_rank: int = Field(
-        ...,
-        description="Deterministic authority rank. Lower integer = higher priority (0 highest)."
+    authority_rank: int
+
+# Registry mapping doc_id -> SourceMeta
+SOURCE_REGISTRY: Dict[str, SourceMeta] = {
+    "DOC-POLICY-V3": SourceMeta(
+        doc_id="DOC-POLICY-V3",
+        title="ParcelPilot Support Policy v3",
+        source_type=SourceType.GENERAL_POLICY,
+        status=SourceStatus.CURRENT,
+        version="3.0",
+        customer_scope=None,
+        authority_rank=2
+    ),
+    "DOC-POLICY-V2": SourceMeta(
+        doc_id="DOC-POLICY-V2",
+        title="ParcelPilot Support Policy v2 (Outdated)",
+        source_type=SourceType.GENERAL_POLICY,
+        status=SourceStatus.DEPRECATED,
+        version="2.0",
+        customer_scope=None,
+        authority_rank=99
+    ),
+    "DOC-SOP-CREDIT-V4": SourceMeta(
+        doc_id="DOC-SOP-CREDIT-V4",
+        title="Cancellation and Service Credit SOP v4",
+        source_type=SourceType.SOP,
+        status=SourceStatus.CURRENT,
+        version="4.0",
+        customer_scope=None,
+        authority_rank=1
+    ),
+    "DOC-PRODUCT-GUIDE": SourceMeta(
+        doc_id="DOC-PRODUCT-GUIDE",
+        title="Product Operations & Integration Guide",
+        source_type=SourceType.PRODUCT_DOC,
+        status=SourceStatus.CURRENT,
+        version="1.0",
+        customer_scope=None,
+        authority_rank=3
+    ),
+    "DOC-AGREEMENT-NORTHSTAR": SourceMeta(
+        doc_id="DOC-AGREEMENT-NORTHSTAR",
+        title="Northstar Logistics Enterprise Agreement",
+        source_type=SourceType.CUSTOMER_AGREEMENT,
+        status=SourceStatus.CURRENT,
+        version="2.4",
+        customer_scope="Northstar",
+        authority_rank=0
+    ),
+    "DOC-AGREEMENT-LUMENWORKS": SourceMeta(
+        doc_id="DOC-AGREEMENT-LUMENWORKS",
+        title="LumenWorks Master Service Agreement",
+        source_type=SourceType.CUSTOMER_AGREEMENT,
+        status=SourceStatus.CURRENT,
+        version="1.8",
+        customer_scope="LumenWorks",
+        authority_rank=0
     )
+}
 
-class SourceRegistry:
-    def __init__(self, config_path: Optional[str] = None):
-        if not config_path:
-            # Default to data/source_registry.json relative to repository root
-            base_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../.."))
-            config_path = os.path.join(base_dir, "data", "source_registry.json")
-        
-        self.config_path = config_path
-        self._registry: Dict[str, SourceMeta] = {}
-        self.load_registry()
-
-    def load_registry(self):
-        if not os.path.exists(self.config_path):
-            raise FileNotFoundError(f"Source registry config file not found at: {self.config_path}")
-        
-        with open(self.config_path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-            for doc_id, meta in data.items():
-                self._registry[doc_id] = SourceMeta(**meta)
-
-    def get(self, doc_id: str) -> Optional[SourceMeta]:
-        return self._registry.get(doc_id)
-
-    def list_all(self) -> List[SourceMeta]:
-        return list(self._registry.values())
-
-# Global registry singleton instance
-source_registry = SourceRegistry()
+def get_source_meta(doc_id: str) -> Optional[SourceMeta]:
+    """Retrieves SourceMeta for a given doc_id from registry."""
+    return SOURCE_REGISTRY.get(doc_id)

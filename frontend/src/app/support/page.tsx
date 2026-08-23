@@ -4,13 +4,15 @@ import React, { useState, useEffect, useRef, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { Send, Compass, Loader2, Maximize2, X } from 'lucide-react';
 import { apiService } from '@/lib/services/api';
-import { Investigation, Customer, Order, Ticket, ActionPreview } from '@/lib/types';
+import { Investigation, Customer, Order, Ticket, ActionPreview, ChatMessage } from '@/lib/types';
 import { useWorkspace } from '@/lib/context/WorkspaceContext';
 import { InvestigationHeader } from '@/components/support/InvestigationHeader';
 import { QuickPromptCards } from '@/components/support/QuickPromptCards';
 import { ChatMessageItem } from '@/components/support/ChatMessageItem';
 import { EvidencePanel } from '@/components/support/EvidencePanel';
 import { ActionConfirmationModal } from '@/components/support/ActionConfirmationModal';
+import { EvidenceViewerModal } from '@/components/support/EvidenceViewerModal';
+import { AgentThinkingIndicator } from '@/components/support/AgentThinkingIndicator';
 
 function SupportWorkspaceContent() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -22,12 +24,13 @@ function SupportWorkspaceContent() {
   const [inputQuery, setInputQuery] = useState('');
   const [isInvestigating, setIsInvestigating] = useState(false);
   const [activeActionModal, setActiveActionModal] = useState<ActionPreview | null>(null);
+  const [activeEvidenceModal, setActiveEvidenceModal] = useState<any | null>(null);
   
   const searchParams = useSearchParams();
   const router = useRouter();
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  const { focusMode, toggleFocusMode } = useWorkspace();
+  const { focusMode, toggleFocusMode, activeWorkspace } = useWorkspace();
 
   // Load target investigation & context from URL or defaults
   useEffect(() => {
@@ -53,17 +56,17 @@ function SupportWorkspaceContent() {
     init();
   }, [searchParams]);
 
-  // Update contextual evidence panel when current investigation changes
+  // Update contextual evidence panel when current investigation or activeWorkspace changes
   useEffect(() => {
     const loadContext = async () => {
       if (!currentInv) {
-        // Fallback default context if starting empty
-        const defaultCust = await apiService.getCustomerById('CUST-101');
-        const defaultOrder = await apiService.getOrderById('ORD-1001');
-        const defaultTicket = await apiService.getTicketById('T-1042');
-        setCustomerCtx(defaultCust);
-        setOrderCtx(defaultOrder);
-        setTicketCtx(defaultTicket);
+        // Load default context matching current active workspace
+        const cust = (await apiService.getCustomerById(activeWorkspace.accountId)) || (await apiService.getCustomerById(activeWorkspace.customerId));
+        const ord = await apiService.getOrderById(activeWorkspace.primaryOrderId);
+        const tkt = await apiService.getTicketById(activeWorkspace.primaryTicketId);
+        setCustomerCtx(cust);
+        setOrderCtx(ord);
+        setTicketCtx(tkt);
         return;
       }
 
@@ -81,7 +84,7 @@ function SupportWorkspaceContent() {
       }
     };
     loadContext();
-  }, [currentInv]);
+  }, [currentInv, activeWorkspace]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -90,16 +93,44 @@ function SupportWorkspaceContent() {
   const handleRunQuery = async (queryText: string) => {
     if (!queryText.trim() || isInvestigating) return;
 
-    setIsInvestigating(true);
+    const cleanQuery = queryText.trim();
     setInputQuery('');
+    setIsInvestigating(true);
+
+    // Optimistically render the user query immediately (ChatGPT style)
+    const optimisticUserMsg: ChatMessage = {
+      id: `MSG-USER-${Date.now()}`,
+      investigationId: currentInv?.id || `INV-${Date.now()}`,
+      sender: 'user',
+      content: cleanQuery,
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    };
+
+    const optimisticInv: Investigation = currentInv ? {
+      ...currentInv,
+      messages: [...currentInv.messages, optimisticUserMsg]
+    } : {
+      id: `INV-${Date.now()}`,
+      title: cleanQuery.length > 40 ? cleanQuery.slice(0, 40) + '...' : cleanQuery,
+      customerId: activeWorkspace.accountId,
+      customerName: activeWorkspace.name,
+      orderId: activeWorkspace.primaryOrderId,
+      ticketId: activeWorkspace.primaryTicketId,
+      status: 'Active',
+      unread: false,
+      lastActivity: 'Just now',
+      messages: [optimisticUserMsg]
+    };
+
+    setCurrentInv(optimisticInv);
 
     try {
       const result = await apiService.runInvestigation(
-        queryText,
+        cleanQuery,
         selectedId || undefined,
-        currentInv?.customerId,
-        currentInv?.orderId,
-        currentInv?.ticketId
+        currentInv?.customerId || activeWorkspace.accountId,
+        currentInv?.orderId || activeWorkspace.primaryOrderId,
+        currentInv?.ticketId || activeWorkspace.primaryTicketId
       );
 
       setSelectedId(result.investigation.id);
@@ -130,10 +161,10 @@ function SupportWorkspaceContent() {
       <div className="flex-1 flex flex-col min-w-0 h-full bg-zinc-950 relative">
         {/* Contextual Header */}
         <InvestigationHeader
-          title={currentInv ? currentInv.title : 'New Investigation Workspace'}
-          customerName={currentInv?.customerName || customerCtx?.name}
-          orderId={currentInv?.orderId || orderCtx?.id}
-          ticketId={currentInv?.ticketId || ticketCtx?.id}
+          title={currentInv ? currentInv.title : `${activeWorkspace.name} Investigation`}
+          customerName={currentInv?.customerName || customerCtx?.name || activeWorkspace.name}
+          orderId={currentInv?.orderId || orderCtx?.id || activeWorkspace.primaryOrderId}
+          ticketId={currentInv?.ticketId || ticketCtx?.id || activeWorkspace.primaryTicketId}
           status={currentInv?.status || 'Active'}
         />
 
@@ -157,7 +188,7 @@ function SupportWorkspaceContent() {
         {/* Conversation Stream or Empty State */}
         <div className="flex-1 overflow-y-auto p-4 space-y-4 max-w-4xl mx-auto w-full">
           {!currentInv || currentInv.messages.length === 0 ? (
-            <QuickPromptCards onSelectPrompt={(p) => handleRunQuery(p)} />
+            <QuickPromptCards workspaceName={activeWorkspace.name} />
           ) : (
             <>
               {currentInv.messages.map((msg) => (
@@ -165,14 +196,10 @@ function SupportWorkspaceContent() {
                   key={msg.id}
                   message={msg}
                   onOpenActionModal={(act) => setActiveActionModal(act)}
+                  onSelectEvidence={(ev) => setActiveEvidenceModal(ev)}
                 />
               ))}
-              {isInvestigating && (
-                <div className="flex items-center gap-2 p-3 rounded bg-zinc-900/60 border border-zinc-800 text-zinc-400 text-xs font-mono animate-pulse">
-                  <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
-                  <span>Agent executing tools (Document search, Data lookup, SLA calculation)...</span>
-                </div>
-              )}
+              {isInvestigating && <AgentThinkingIndicator />}
               <div ref={messagesEndRef} />
             </>
           )}
@@ -185,33 +212,33 @@ function SupportWorkspaceContent() {
               e.preventDefault();
               handleRunQuery(inputQuery);
             }}
-            className="max-w-4xl mx-auto flex items-center gap-2 bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 focus-within:border-zinc-700 transition-all shadow-sm"
+            className="max-w-4xl mx-auto flex items-center gap-2 bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 focus-within:border-emerald-500/50 focus-within:ring-1 focus-within:ring-emerald-500/20 transition-all shadow-md"
           >
             <Compass className="w-4 h-4 text-emerald-400 shrink-0" />
             <input
               type="text"
               value={inputQuery}
               onChange={(e) => setInputQuery(e.target.value)}
-              placeholder="Ask agent to investigate customer agreements, order delays, SLA risks..."
+              placeholder={`Ask ParcelPilot AI anything regarding ${activeWorkspace.name}...`}
               disabled={isInvestigating}
               className="flex-1 bg-transparent text-zinc-100 placeholder-zinc-500 focus:outline-none text-xs"
             />
             <button
               type="submit"
               disabled={!inputQuery.trim() || isInvestigating}
-              className="py-1 px-2.5 rounded bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:hover:bg-emerald-600 text-zinc-950 font-semibold text-xs flex items-center gap-1 transition-all"
+              className="py-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:hover:bg-emerald-600 text-zinc-950 font-semibold text-xs flex items-center gap-1.5 transition-all shadow-sm"
             >
               {isInvestigating ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : (
                 <>
-                  <span>Investigate</span>
+                  <span>Send</span>
                   <Send className="w-3 h-3" />
                 </>
               )}
             </button>
           </form>
-          <div className="max-w-4xl mx-auto flex items-center justify-between text-[10px] text-zinc-500 font-mono mt-1 px-1">
+          <div className="max-w-4xl mx-auto flex items-center justify-between text-[10px] text-zinc-500 font-mono mt-1.5 px-1">
             <span>ParcelPilot Multi-Tool Support Copilot</span>
             <span>Document Tool • Data Tool • Action Tool</span>
           </div>
@@ -224,7 +251,16 @@ function SupportWorkspaceContent() {
         order={orderCtx}
         ticket={ticketCtx}
         sources={latestMessage?.evidence || []}
+        onSelectEvidence={(ev) => setActiveEvidenceModal(ev)}
       />
+
+      {/* Interactive Evidence Viewer Modal */}
+      {activeEvidenceModal && (
+        <EvidenceViewerModal
+          evidence={activeEvidenceModal}
+          onClose={() => setActiveEvidenceModal(null)}
+        />
+      )}
 
       {/* Human-in-the-Loop Action Confirmation Modal */}
       {activeActionModal && (
