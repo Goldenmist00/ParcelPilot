@@ -74,10 +74,10 @@ export const EvidencePanel: React.FC<EvidencePanelProps> = ({
   };
 
   return (
-    <div
-      style={{ width: evidencePanelOpen ? `${evidencePanelWidth}px` : '56px' }}
+    <aside
+      style={{ width: evidencePanelOpen ? `${evidencePanelWidth}px` : '48px' }}
       className={clsx(
-        'shrink-0 bg-zinc-950 border-l border-zinc-800/80 flex flex-col h-full font-sans text-xs select-none relative transition-all duration-150 ease-out z-10',
+        'shrink-0 bg-[#111214] border-l border-[#282c34] flex flex-col h-full font-sans text-xs select-none relative transition-all duration-150 ease-out z-10',
         isDragging && 'transition-none select-none'
       )}
     >
@@ -95,27 +95,27 @@ export const EvidencePanel: React.FC<EvidencePanelProps> = ({
       )}
 
       {/* Header */}
-      <div className="h-12 px-3 border-b border-zinc-800/80 flex items-center justify-between shrink-0">
+      <div className="h-12 px-3 border-b border-[#282c34] flex items-center justify-between shrink-0">
         {evidencePanelOpen ? (
           <>
-            <span className="font-semibold text-zinc-200 text-xs flex items-center gap-1.5 truncate">
-              <Shield className="w-4 h-4 text-emerald-400 shrink-0" />
-              <span>Evidence & Context</span>
-            </span>
-            <Tooltip content="Collapse Evidence" shortcut="⌘." side="left">
+            <div className="flex items-center gap-2">
+              <FileText className="w-4 h-4 text-emerald-400" />
+              <span className="font-semibold text-zinc-100 text-xs tracking-tight">Context & Evidence</span>
+            </div>
+            <Tooltip content="Collapse Panel" shortcut="⌘." side="left">
               <button
                 onClick={toggleEvidencePanel}
-                className="p-1 rounded hover:bg-zinc-900 text-zinc-400 hover:text-zinc-200 transition-colors"
+                className="p-1 rounded hover:bg-[#17191c] text-zinc-400 hover:text-emerald-400 transition-colors"
               >
                 <PanelRightClose className="w-4 h-4" />
               </button>
             </Tooltip>
           </>
         ) : (
-          <Tooltip content="Expand Evidence" shortcut="⌘." side="left" className="mx-auto">
+          <Tooltip content="Expand Context & Evidence" shortcut="⌘." side="left" className="mx-auto">
             <button
               onClick={toggleEvidencePanel}
-              className="p-1.5 rounded hover:bg-zinc-900 text-zinc-400 hover:text-zinc-200 transition-colors"
+              className="p-1.5 rounded hover:bg-[#17191c] text-zinc-400 hover:text-emerald-400 transition-colors"
             >
               <PanelRightOpen className="w-4 h-4 text-emerald-400" />
             </button>
@@ -123,14 +123,14 @@ export const EvidencePanel: React.FC<EvidencePanelProps> = ({
         )}
       </div>
 
-      {/* Body Content */}
+      {/* Panel Body */}
       {evidencePanelOpen ? (
         <div className="flex-1 overflow-y-auto p-3 space-y-3">
           {/* CUSTOMER ACCORDION */}
-          <div className="rounded-lg bg-zinc-900/80 border border-zinc-800 overflow-hidden">
+          <div className="rounded-lg bg-[#17191c] border border-[#282c34] overflow-hidden shadow-xs">
             <button
               onClick={() => toggleEvidenceSection('customer')}
-              className="w-full px-3 py-2 bg-zinc-900/90 flex items-center justify-between hover:bg-zinc-900 transition-colors text-left"
+              className="w-full px-3 py-2 bg-[#1e2126] flex items-center justify-between hover:bg-[#23272e] transition-colors text-left"
             >
               <div className="flex items-center gap-1.5 font-semibold text-zinc-200 text-xs">
                 <Building2 className="w-3.5 h-3.5 text-emerald-400" />
@@ -140,14 +140,14 @@ export const EvidencePanel: React.FC<EvidencePanelProps> = ({
             </button>
 
             {evidenceSections.customer && (
-              <div className="p-3 border-t border-zinc-800/80 space-y-2.5">
+              <div className="p-3 border-t border-[#282c34] space-y-2.5">
                 {customer ? (
                   <>
                     <div className="flex items-center justify-between">
                       <span className="font-semibold text-zinc-200 text-xs truncate">{customer.name}</span>
                       <StatusBadge status={customer.attentionState} />
                     </div>
-                    <div className="space-y-1.5 text-[10px] font-mono bg-zinc-950/60 p-2.5 rounded-lg border border-zinc-800/80">
+                    <div className="space-y-1.5 text-[10px] font-mono bg-[#111214] p-2.5 rounded-lg border border-[#282c34]">
                       <div className="flex justify-between items-center">
                         <span className="text-zinc-500">Account ID</span>
                         <span className="text-zinc-200 font-semibold">{customer.accountId}</span>
@@ -162,12 +162,12 @@ export const EvidencePanel: React.FC<EvidencePanelProps> = ({
                       </div>
                       <div className="flex justify-between items-center">
                         <span className="text-zinc-500">Open Tickets</span>
-                        <span className="text-amber-400 font-medium">{customer.openTicketsCount}</span>
+                        <span className="text-emerald-400 font-medium">{customer.openTicketsCount}</span>
                       </div>
                     </div>
                     <div className="pt-1 text-[11px] space-y-1">
                       <span className="text-[10px] font-mono text-zinc-500 uppercase block">Fee Waiver & SLA Clause</span>
-                      <p className="text-zinc-300 font-mono text-[10px] bg-zinc-950 p-2 rounded-lg border border-zinc-800 leading-relaxed select-text">
+                      <p className="text-zinc-300 font-mono text-[10px] bg-[#111214] p-2 rounded-lg border border-[#282c34] leading-relaxed select-text">
                         {customer.feeWaiverClause}
                       </p>
                     </div>
@@ -180,27 +180,27 @@ export const EvidencePanel: React.FC<EvidencePanelProps> = ({
           </div>
 
           {/* ORDER ACCORDION */}
-          <div className="rounded-lg bg-zinc-900/80 border border-zinc-800 overflow-hidden">
+          <div className="rounded-lg bg-[#17191c] border border-[#282c34] overflow-hidden shadow-xs">
             <button
               onClick={() => toggleEvidenceSection('order')}
-              className="w-full px-3 py-2 bg-zinc-900/90 flex items-center justify-between hover:bg-zinc-900 transition-colors text-left"
+              className="w-full px-3 py-2 bg-[#1e2126] flex items-center justify-between hover:bg-[#23272e] transition-colors text-left"
             >
               <div className="flex items-center gap-1.5 font-semibold text-zinc-200 text-xs">
-                <Package className="w-3.5 h-3.5 text-sky-400" />
+                <Package className="w-3.5 h-3.5 text-emerald-400" />
                 <span>ORDER</span>
               </div>
               {evidenceSections.order ? <ChevronDown className="w-3.5 h-3.5 text-zinc-400" /> : <ChevronRight className="w-3.5 h-3.5 text-zinc-500" />}
             </button>
 
             {evidenceSections.order && (
-              <div className="p-3 border-t border-zinc-800/80 space-y-2.5">
+              <div className="p-3 border-t border-[#282c34] space-y-2.5">
                 {order ? (
                   <>
                     <div className="flex items-center justify-between">
                       <span className="font-semibold text-zinc-200 text-xs font-mono">{order.id}</span>
                       <StatusBadge status={order.status} />
                     </div>
-                    <div className="space-y-1.5 text-[10px] font-mono bg-zinc-950/60 p-2.5 rounded-lg border border-zinc-800/80">
+                    <div className="space-y-1.5 text-[10px] font-mono bg-[#111214] p-2.5 rounded-lg border border-[#282c34]">
                       <div className="flex justify-between items-center">
                         <span className="text-zinc-500">Carrier</span>
                         <span className="text-zinc-200 font-medium">{order.carrier}</span>
@@ -211,7 +211,7 @@ export const EvidencePanel: React.FC<EvidencePanelProps> = ({
                       </div>
                     </div>
                     {order.exception && (
-                      <div className="p-2 rounded-lg bg-amber-950/40 border border-amber-900/60 text-[10px] text-amber-200 space-y-0.5">
+                      <div className="p-2 rounded-lg bg-amber-950/30 border border-amber-800/40 text-[10px] text-amber-200 space-y-0.5">
                         <span className="font-semibold font-mono uppercase text-amber-400 block">Exception</span>
                         <p>{order.exception}</p>
                       </div>
@@ -225,20 +225,20 @@ export const EvidencePanel: React.FC<EvidencePanelProps> = ({
           </div>
 
           {/* TICKET ACCORDION */}
-          <div className="rounded-lg bg-zinc-900/80 border border-zinc-800 overflow-hidden">
+          <div className="rounded-lg bg-[#17191c] border border-[#282c34] overflow-hidden shadow-xs">
             <button
               onClick={() => toggleEvidenceSection('ticket')}
-              className="w-full px-3 py-2 bg-zinc-900/90 flex items-center justify-between hover:bg-zinc-900 transition-colors text-left"
+              className="w-full px-3 py-2 bg-[#1e2126] flex items-center justify-between hover:bg-[#23272e] transition-colors text-left"
             >
               <div className="flex items-center gap-1.5 font-semibold text-zinc-200 text-xs">
-                <Ticket className="w-3.5 h-3.5 text-amber-400" />
+                <Ticket className="w-3.5 h-3.5 text-emerald-400" />
                 <span>TICKET</span>
               </div>
               {evidenceSections.ticket ? <ChevronDown className="w-3.5 h-3.5 text-zinc-400" /> : <ChevronRight className="w-3.5 h-3.5 text-zinc-500" />}
             </button>
 
             {evidenceSections.ticket && (
-              <div className="p-3 border-t border-zinc-800/80 space-y-2.5">
+              <div className="p-3 border-t border-[#282c34] space-y-2.5">
                 {ticket ? (
                   <>
                     <div className="flex items-center justify-between">
@@ -246,10 +246,10 @@ export const EvidencePanel: React.FC<EvidencePanelProps> = ({
                       <SeverityBadge severity={ticket.severity} />
                     </div>
                     <p className="text-xs text-zinc-300 font-medium leading-snug">{ticket.subject}</p>
-                    <div className="space-y-1.5 text-[10px] font-mono bg-zinc-950/60 p-2.5 rounded-lg border border-zinc-800/80">
+                    <div className="space-y-1.5 text-[10px] font-mono bg-[#111214] p-2.5 rounded-lg border border-[#282c34]">
                       <div className="flex justify-between items-center">
                         <span className="text-zinc-500">SLA Status</span>
-                        <span className="text-rose-400 font-semibold flex items-center gap-1">
+                        <span className="text-amber-400 font-semibold flex items-center gap-1">
                           <Clock className="w-3 h-3" />
                           {ticket.slaRemaining}
                         </span>
@@ -268,10 +268,10 @@ export const EvidencePanel: React.FC<EvidencePanelProps> = ({
           </div>
 
           {/* SOURCES ACCORDION */}
-          <div className="rounded-lg bg-zinc-900/80 border border-zinc-800 overflow-hidden">
+          <div className="rounded-lg bg-[#17191c] border border-[#282c34] overflow-hidden shadow-xs">
             <button
               onClick={() => toggleEvidenceSection('sources')}
-              className="w-full px-3 py-2 bg-zinc-900/90 flex items-center justify-between hover:bg-zinc-900 transition-colors text-left"
+              className="w-full px-3 py-2 bg-[#1e2126] flex items-center justify-between hover:bg-[#23272e] transition-colors text-left"
             >
               <div className="flex items-center gap-1.5 font-semibold text-zinc-200 text-xs">
                 <FileText className="w-3.5 h-3.5 text-emerald-400" />
@@ -281,7 +281,7 @@ export const EvidencePanel: React.FC<EvidencePanelProps> = ({
             </button>
 
             {evidenceSections.sources && (
-              <div className="p-3 border-t border-zinc-800/80 space-y-2">
+              <div className="p-3 border-t border-[#282c34] space-y-2">
                 {sources.length === 0 ? (
                   <div className="text-zinc-500 font-mono text-[10px]">No documents retrieved yet</div>
                 ) : (
@@ -289,7 +289,7 @@ export const EvidencePanel: React.FC<EvidencePanelProps> = ({
                     <div
                       key={src.id}
                       onClick={() => onSelectEvidence?.(src)}
-                      className="p-2.5 rounded-lg bg-zinc-950 hover:bg-zinc-900/80 border border-zinc-800 hover:border-emerald-500/50 space-y-1.5 cursor-pointer transition-all group"
+                      className="p-2.5 rounded-lg bg-[#111214] hover:bg-[#1e2126] border border-[#282c34] hover:border-emerald-500/50 space-y-1.5 cursor-pointer transition-all group shadow-xs"
                       title="Click to view full retrieved vector chunk"
                     >
                       <div className="flex items-center justify-between">
@@ -297,11 +297,11 @@ export const EvidencePanel: React.FC<EvidencePanelProps> = ({
                           <FileText className="w-3 h-3 text-emerald-400 shrink-0" />
                           {src.title}
                         </span>
-                        <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-emerald-950 text-emerald-300 border border-emerald-800">
+                        <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-800">
                           {src.authority}
                         </span>
                       </div>
-                      <p className="text-[10px] text-zinc-400 italic bg-zinc-900 group-hover:bg-zinc-900/80 p-2 rounded border border-zinc-800/60 leading-relaxed select-text line-clamp-3">
+                      <p className="text-[10px] text-zinc-400 italic bg-[#17191c] group-hover:bg-[#1e2126] p-2 rounded border border-[#282c34] leading-relaxed select-text line-clamp-3">
                         "{src.excerpt}"
                       </p>
                     </div>
@@ -318,7 +318,7 @@ export const EvidencePanel: React.FC<EvidencePanelProps> = ({
             <Tooltip content={`Customer: ${customer.name}`} side="left">
               <button
                 onClick={toggleEvidencePanel}
-                className="w-8 h-8 rounded bg-zinc-900 border border-zinc-800 hover:border-emerald-500/50 flex items-center justify-center text-emerald-400 transition-colors"
+                className="w-8 h-8 rounded bg-[#17191c] border border-[#282c34] hover:border-emerald-500/50 flex items-center justify-center text-emerald-400 transition-colors shadow-xs"
               >
                 <Building2 className="w-4 h-4" />
               </button>
@@ -329,7 +329,7 @@ export const EvidencePanel: React.FC<EvidencePanelProps> = ({
             <Tooltip content={`Order: ${order.id} (${order.status})`} side="left">
               <button
                 onClick={toggleEvidencePanel}
-                className="w-8 h-8 rounded bg-zinc-900 border border-zinc-800 hover:border-sky-500/50 flex items-center justify-center text-sky-400 transition-colors"
+                className="w-8 h-8 rounded bg-[#17191c] border border-[#282c34] hover:border-emerald-500/50 flex items-center justify-center text-emerald-400 transition-colors shadow-xs"
               >
                 <Package className="w-4 h-4" />
               </button>
@@ -340,7 +340,7 @@ export const EvidencePanel: React.FC<EvidencePanelProps> = ({
             <Tooltip content={`Ticket: ${ticket.id} (${ticket.severity})`} side="left">
               <button
                 onClick={toggleEvidencePanel}
-                className="w-8 h-8 rounded bg-zinc-900 border border-zinc-800 hover:border-amber-500/50 flex items-center justify-center text-amber-400 transition-colors"
+                className="w-8 h-8 rounded bg-[#17191c] border border-[#282c34] hover:border-emerald-500/50 flex items-center justify-center text-emerald-400 transition-colors shadow-xs"
               >
                 <Ticket className="w-4 h-4" />
               </button>
@@ -350,13 +350,13 @@ export const EvidencePanel: React.FC<EvidencePanelProps> = ({
           <Tooltip content={`Sources: ${sources.length} retrieved`} side="left">
             <button
               onClick={toggleEvidencePanel}
-              className="w-8 h-8 rounded bg-zinc-900 border border-zinc-800 hover:border-emerald-500/50 flex items-center justify-center text-emerald-400 transition-colors"
+              className="w-8 h-8 rounded bg-[#17191c] border border-[#282c34] hover:border-emerald-500/50 flex items-center justify-center text-emerald-400 transition-colors shadow-xs"
             >
               <FileText className="w-4 h-4" />
             </button>
           </Tooltip>
         </div>
       )}
-    </div>
+    </aside>
   );
 };

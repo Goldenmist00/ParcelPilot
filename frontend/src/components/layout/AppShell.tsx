@@ -14,12 +14,12 @@ const AppShellContent: React.FC<AppShellContentProps> = ({ children }) => {
   const [isSearchOpen, setIsSearchOpen] = useState(false);
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-zinc-950 text-zinc-100 font-sans antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
+    <div className="flex h-screen w-screen overflow-hidden bg-[#111214] text-zinc-100 font-sans antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
       {/* Sidebar Navigation */}
       <Sidebar />
 
       {/* Main Right Shell */}
-      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-zinc-950">
+      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-[#111214]">
         {/* Top Header */}
         <Topbar onOpenSearch={() => setIsSearchOpen(true)} />
 

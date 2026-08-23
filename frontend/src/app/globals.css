@@ -2,33 +2,40 @@
 
 @layer base {
   :root {
-    --background: 240 10% 3.9%;
-    --foreground: 0 0% 98%;
+    --background: 220 14% 7%;
+    --foreground: 220 13% 96%;
+    --graphite-bg: #111214;
+    --graphite-surface: #17191c;
+    --graphite-card: #1e2126;
+    --graphite-border: #282c34;
+    --sage-primary: #10b981;
+    --sage-glow: rgba(16, 185, 129, 0.15);
     --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
   }
 
   body {
-    background-color: #09090b;
-    color: #f4f4f5;
+    background-color: #111214;
+    color: #f3f4f6;
     font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
   }
 }
 
-/* Custom minimal scrollbar */
+/* Graphite & Soft Sage custom scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #09090b;
+  background: #111214;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #27272a;
+  background: #282c34;
   border-radius: 3px;
+  border: 1px solid #17191c;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #3f3f46;
+  background: #10b981;
 }

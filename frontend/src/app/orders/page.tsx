@@ -34,20 +34,20 @@ export default function OrdersPage() {
   });
 
   return (
-    <div className="flex-1 flex flex-col h-full w-full bg-zinc-950 overflow-hidden font-sans text-xs select-none">
+    <div className="flex-1 flex flex-col h-full w-full bg-[#111214] overflow-hidden font-sans text-xs select-none">
       {/* Top Header & Filter Controls */}
-      <div className="p-4 border-b border-zinc-800/80 bg-zinc-950 space-y-3 shrink-0">
+      <div className="p-4 border-b border-[#282c34] bg-[#111214] space-y-3 shrink-0">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Package className="w-5 h-5 text-sky-400" />
+            <Package className="w-5 h-5 text-emerald-400" />
             <h1 className="text-base font-semibold text-zinc-100 tracking-tight">Orders Operational Telemetry</h1>
-            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-400">
+            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#17191c] border border-[#282c34] text-zinc-400">
               {filtered.length} Orders
             </span>
           </div>
           <Link
             href="/support"
-            className="py-1.5 px-3 rounded bg-emerald-600 hover:bg-emerald-500 text-zinc-950 font-semibold flex items-center gap-1.5 transition-all text-xs"
+            className="py-1.5 px-3 rounded bg-emerald-500 hover:bg-emerald-400 text-black font-semibold flex items-center gap-1.5 transition-all text-xs shadow-xs shadow-emerald-500/20"
           >
             <Compass className="w-3.5 h-3.5" />
             <span>AI Investigation Workspace</span>
@@ -56,7 +56,7 @@ export default function OrdersPage() {
 
         {/* Filters */}
         <div className="flex items-center justify-between gap-3 pt-1">
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-400 w-80">
+          <div className="flex items-center gap-2 px-3 py-1.5 rounded bg-[#17191c] border border-[#282c34] text-zinc-400 w-80 shadow-xs">
             <Search className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
             <input
               type="text"
@@ -71,8 +71,8 @@ export default function OrdersPage() {
             onClick={() => setExceptionOnly(!exceptionOnly)}
             className={`py-1.5 px-3 rounded border text-xs font-mono transition-all ${
               exceptionOnly
-                ? 'bg-amber-950 text-amber-300 border-amber-800 font-semibold'
-                : 'bg-zinc-900 text-zinc-400 border-zinc-800 hover:text-zinc-200'
+                ? 'bg-amber-950/80 text-amber-300 border-amber-800 font-semibold'
+                : 'bg-[#17191c] text-zinc-400 border-[#282c34] hover:text-zinc-200'
             }`}
           >
             Carrier Exceptions Only
@@ -83,7 +83,7 @@ export default function OrdersPage() {
       {/* Orders Table */}
       <div className="flex-1 overflow-y-auto">
         <table className="w-full text-left border-collapse font-sans text-xs">
-          <thead className="sticky top-0 bg-zinc-950 border-b border-zinc-800 text-zinc-500 font-mono text-[10px] uppercase tracking-wider select-none z-10">
+          <thead className="sticky top-0 bg-[#111214] border-b border-[#282c34] text-zinc-500 font-mono text-[10px] uppercase tracking-wider select-none z-10">
             <tr>
               <th className="py-2.5 px-4 font-medium">Order ID</th>
               <th className="py-2.5 px-4 font-medium">Customer</th>
@@ -95,7 +95,7 @@ export default function OrdersPage() {
               <th className="py-2.5 px-4 font-medium text-right">Actions</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-zinc-800/60 text-zinc-300">
+          <tbody className="divide-y divide-[#282c34]/80 text-zinc-300">
             {filtered.length === 0 ? (
               <tr>
                 <td colSpan={8} className="py-12 text-center text-zinc-500 font-mono text-xs">
@@ -107,7 +107,7 @@ export default function OrdersPage() {
                 <tr
                   key={o.id}
                   onClick={() => router.push(`/orders/${o.id}`)}
-                  className="hover:bg-zinc-900/60 transition-colors cursor-pointer group"
+                  className="hover:bg-[#17191c] transition-colors cursor-pointer group"
                 >
                   <td className="py-3 px-4 font-mono font-semibold text-zinc-100">{o.id}</td>
                   <td className="py-3 px-4 font-medium text-zinc-200">{o.customerName}</td>
@@ -132,8 +132,16 @@ export default function OrdersPage() {
                   </td>
                   <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
                     <button
-                      onClick={() => router.push(`/support?id=INV-1001`)}
-                      className="py-1 px-2.5 rounded bg-zinc-900 border border-zinc-800 hover:border-emerald-500/50 hover:bg-zinc-800 text-zinc-300 hover:text-emerald-400 font-medium transition-all text-[11px] inline-flex items-center gap-1"
+                      onClick={() => {
+                        if (o.customerId?.includes('LUMEN') || o.customerName?.includes('Lumen')) {
+                          router.push('/support?id=INV-1002');
+                        } else if (o.customerId?.includes('APEX') || o.customerName?.includes('Apex')) {
+                          router.push('/support?id=INV-1004');
+                        } else {
+                          router.push('/support?id=INV-1001');
+                        }
+                      }}
+                      className="py-1 px-2.5 rounded bg-[#17191c] border border-[#282c34] hover:border-emerald-500/50 hover:bg-[#1e2126] text-zinc-300 hover:text-emerald-400 font-medium transition-all text-[11px] inline-flex items-center gap-1 shadow-xs"
                     >
                       <span>Investigate</span>
                       <ArrowRight className="w-3 h-3" />

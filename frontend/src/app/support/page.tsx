@@ -32,7 +32,7 @@ function SupportWorkspaceContent() {
 
   const { focusMode, toggleFocusMode, activeWorkspace } = useWorkspace();
 
-  // Load target investigation & context from URL or defaults
+  // Load target investigation & context from URL or activeWorkspace
   useEffect(() => {
     const init = async () => {
       const invs = await apiService.getInvestigations();
@@ -42,19 +42,43 @@ function SupportWorkspaceContent() {
       if (isNew) {
         setSelectedId(null);
         setCurrentInv(null);
-      } else if (queryInvId) {
+        return;
+      }
+
+      if (queryInvId) {
         const found = invs.find((i) => i.id === queryInvId);
         if (found) {
-          setSelectedId(found.id);
-          setCurrentInv(found);
+          // If the query investigation belongs to another workspace, check if we should keep it or load active workspace
+          const belongsToActiveWs =
+            found.customerId === activeWorkspace.accountId ||
+            found.customerId === activeWorkspace.customerId ||
+            found.customerName?.toLowerCase().includes(activeWorkspace.shortName.toLowerCase());
+
+          if (belongsToActiveWs) {
+            setSelectedId(found.id);
+            setCurrentInv(found);
+            return;
+          }
         }
-      } else if (invs.length > 0) {
-        setSelectedId(invs[0].id);
-        setCurrentInv(invs[0]);
+      }
+
+      // Default: Find the top investigation corresponding to current active workspace
+      const matchingWorkspaceInv = invs.find((i) =>
+        i.customerId === activeWorkspace.accountId ||
+        i.customerId === activeWorkspace.customerId ||
+        i.customerName?.toLowerCase().includes(activeWorkspace.shortName.toLowerCase())
+      );
+
+      if (matchingWorkspaceInv) {
+        setSelectedId(matchingWorkspaceInv.id);
+        setCurrentInv(matchingWorkspaceInv);
+      } else {
+        setSelectedId(null);
+        setCurrentInv(null);
       }
     };
     init();
-  }, [searchParams]);
+  }, [searchParams, activeWorkspace]);
 
   // Update contextual evidence panel when current investigation or activeWorkspace changes
   useEffect(() => {
@@ -156,9 +180,9 @@ function SupportWorkspaceContent() {
   const latestMessage = currentInv?.messages[currentInv.messages.length - 1];
 
   return (
-    <div className="flex h-full w-full overflow-hidden bg-zinc-950">
+    <div className="flex h-full w-full overflow-hidden bg-[#111214]">
       {/* CENTER PANEL — AI INVESTIGATION WORKSPACE */}
-      <div className="flex-1 flex flex-col min-w-0 h-full bg-zinc-950 relative">
+      <div className="flex-1 flex flex-col min-w-0 h-full bg-[#111214] relative">
         {/* Contextual Header */}
         <InvestigationHeader
           title={currentInv ? currentInv.title : `${activeWorkspace.name} Investigation`}
@@ -170,7 +194,7 @@ function SupportWorkspaceContent() {
 
         {/* Focus Mode Banner Callout */}
         {focusMode && (
-          <div className="bg-emerald-950/60 border-b border-emerald-800/80 px-4 py-1.5 flex items-center justify-between text-emerald-200 text-xs font-mono select-none animate-in slide-in-from-top-2 duration-150">
+          <div className="bg-emerald-950/40 border-b border-emerald-800/80 px-4 py-1.5 flex items-center justify-between text-emerald-200 text-xs font-mono select-none animate-in slide-in-from-top-2 duration-150">
             <div className="flex items-center gap-2">
               <Maximize2 className="w-3.5 h-3.5 text-emerald-400" />
               <span>Focus Mode Active — Side panels collapsed for maximum chat workspace</span>
@@ -206,13 +230,13 @@ function SupportWorkspaceContent() {
         </div>
 
         {/* Bottom Query Input Box */}
-        <div className="p-3 bg-zinc-950 border-t border-zinc-800/80">
+        <div className="p-3 bg-[#111214] border-t border-[#282c34]">
           <form
             onSubmit={(e) => {
               e.preventDefault();
               handleRunQuery(inputQuery);
             }}
-            className="max-w-4xl mx-auto flex items-center gap-2 bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 focus-within:border-emerald-500/50 focus-within:ring-1 focus-within:ring-emerald-500/20 transition-all shadow-md"
+            className="max-w-4xl mx-auto flex items-center gap-2 bg-[#17191c] border border-[#282c34] rounded-xl px-3.5 py-2.5 focus-within:border-emerald-500/60 focus-within:ring-1 focus-within:ring-emerald-500/30 transition-all shadow-lg"
           >
             <Compass className="w-4 h-4 text-emerald-400 shrink-0" />
             <input
@@ -226,21 +250,21 @@ function SupportWorkspaceContent() {
             <button
               type="submit"
               disabled={!inputQuery.trim() || isInvestigating}
-              className="py-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:hover:bg-emerald-600 text-zinc-950 font-semibold text-xs flex items-center gap-1.5 transition-all shadow-sm"
+              className="py-1.5 px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 disabled:hover:bg-emerald-500 text-black font-semibold text-xs flex items-center gap-1.5 transition-all shadow-xs shadow-emerald-500/20"
             >
               {isInvestigating ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-black" />
               ) : (
                 <>
                   <span>Send</span>
-                  <Send className="w-3 h-3" />
+                  <Send className="w-3 h-3 font-bold" />
                 </>
               )}
             </button>
           </form>
           <div className="max-w-4xl mx-auto flex items-center justify-between text-[10px] text-zinc-500 font-mono mt-1.5 px-1">
             <span>ParcelPilot Multi-Tool Support Copilot</span>
-            <span>Document Tool • Data Tool • Action Tool</span>
+            <span className="text-emerald-400/80">Document Tool • Data Tool • Action Tool</span>
           </div>
         </div>
       </div>
@@ -278,7 +302,7 @@ export default function SupportWorkspacePage() {
   return (
     <Suspense
       fallback={
-        <div className="flex h-full w-full items-center justify-center bg-zinc-950 text-zinc-500 font-mono text-xs">
+        <div className="flex h-full w-full items-center justify-center bg-[#111214] text-zinc-500 font-mono text-xs">
           <Loader2 className="w-4 h-4 animate-spin text-emerald-400 mr-2" />
           <span>Loading Support Workspace...</span>
         </div>
