@@ -53,13 +53,20 @@ def create_db_engine(direct: bool = False):
     if url.startswith("sqlite"):
         return create_engine(url, connect_args={"check_same_thread": False})
     else:
-        # Postgres connection with pooler safeguards
+        # Postgres connection with low-latency pooling & TCP keepalives
         return create_engine(
             url,
-            pool_size=10,
-            max_overflow=20,
-            pool_pre_ping=True,
-            pool_recycle=300
+            pool_size=20,
+            max_overflow=10,
+            pool_pre_ping=False,
+            pool_recycle=1800,
+            connect_args={
+                "connect_timeout": 5,
+                "keepalives": 1,
+                "keepalives_idle": 30,
+                "keepalives_interval": 10,
+                "keepalives_count": 5
+            }
         )
 
 engine = create_db_engine(direct=False)

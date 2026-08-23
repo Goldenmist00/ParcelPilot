@@ -1,7 +1,7 @@
 """
 ParcelPilot AI Document Tool — Pydantic Schemas
 
-Defines structured data models for retrieved vector chunks and search query results.
+Defines schemas for retrieved document chunks, provenance metadata, and search results.
 """
 
 from typing import List, Optional
@@ -20,7 +20,6 @@ class RetrievedChunk(BaseModel):
     text: str
     similarity_score: float
     deprecated: bool = False
-    section: Optional[str] = None
 
 class DocumentSearchResult(BaseModel):
     query: str

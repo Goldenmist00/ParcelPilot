@@ -1,15 +1,14 @@
 """
 ParcelPilot AI Document Tool — Ingestion Pipeline
 
-Parses PDF, Markdown, and TXT documents from data/documents/, splits into paragraph-aware chunks,
-embeds text, and attaches per-chunk metadata to persistent ChromaDB collection.
+Parses PDF policies & agreements, splits text into semantic chunks, generates Gemini embeddings
+(models/text-embedding-004), and stores per-chunk authority metadata into persistent ChromaDB.
 """
 
 import sys
 import os
 import site
 import glob
-import chromadb
 
 # Ensure user site packages & backend path are in sys.path
 user_site = site.getusersitepackages()
@@ -20,182 +19,157 @@ backend_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
 if backend_dir not in sys.path:
     sys.path.insert(0, backend_dir)
 
+from langchain_community.document_loaders import PyPDFLoader
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-from tools.document_tool.source_registry import source_registry, SourceMeta, SourceType, SourceStatus
-
-# Exact filename stem mapping to doc_ids in source_registry.json
-EXACT_FILE_MAP = {
-    # Markdown & TXT filenames
-    "northstar_enterprise_agreement": "DOC-AGREEMENT-NORTHSTAR",
-    "lumenworks_service_agreement": "DOC-AGREEMENT-LUMENWORKS",
-    "cancellation_service_credit_sop_v4": "DOC-SOP-CREDIT-V4",
-    "cancellation_service_credit_sop_v3": "DOC-SOP-CREDIT-V3",
-    "cancellation_service_credit_sop": "DOC-SOP-CREDIT-V4",
-    "support_policy_v3": "DOC-POLICY-V3",
-    "support_policy_v2": "DOC-POLICY-V2",
-    "product_operations_guide": "DOC-PRODUCT-GUIDE",
-    
-    # PDF filenames
-    "01_support_policy_v3_current": "DOC-POLICY-V3",
-    "02_support_policy_v2_deprecated": "DOC-POLICY-V2",
-    "03_cancellation_and_service_credit_sop_v4": "DOC-SOP-CREDIT-V4",
-    "04_product_operations_guide_and_known_issues": "DOC-PRODUCT-GUIDE",
-    "05_northstar_logistics_enterprise_agreement": "DOC-AGREEMENT-NORTHSTAR",
-    "06_lumenworks_service_agreement": "DOC-AGREEMENT-LUMENWORKS"
-}
+import chromadb
+from chromadb.utils import embedding_functions
+from tools.document_tool.source_registry import SOURCE_REGISTRY, SourceMeta
 
 def get_chroma_client():
-    base_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../.."))
-    db_path = os.path.join(base_dir, "data", "chroma_db")
-    os.makedirs(db_path, exist_ok=True)
-    return chromadb.PersistentClient(path=db_path)
+    chroma_host = os.getenv("CHROMA_SERVER_HOST") or os.getenv("CHROMA_HOST")
+    if chroma_host:
+        port = int(os.getenv("CHROMA_SERVER_PORT", "8000"))
+        ssl = os.getenv("CHROMA_SERVER_SSL", "false").lower() == "true"
+        return chromadb.HttpClient(host=chroma_host, port=port, ssl=ssl)
 
-def get_embeddings_function():
-    api_key = os.environ.get("OPENAI_API_KEY")
+    base_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../.."))
+    chroma_path = os.getenv("CHROMA_DB_PATH", "data/chroma")
+    if not os.path.isabs(chroma_path):
+        chroma_dir = os.path.join(base_dir, chroma_path)
+    else:
+        chroma_dir = chroma_path
+    os.makedirs(chroma_dir, exist_ok=True)
+    return chromadb.PersistentClient(path=chroma_dir)
+
+def get_embedding_function():
+    api_key = os.getenv("GOOGLE_API_KEY")
     if api_key:
         try:
-            from langchain_openai import OpenAIEmbeddings
-            embeddings = OpenAIEmbeddings(model="text-embedding-3-small")
-            
-            # Wrap LangChain embeddings for Chroma API interface
-            class ChromaOpenAIEmbeddingFunction:
-                def __init__(self, lc_embeddings):
-                    self.lc_embeddings = lc_embeddings
-                def __call__(self, input: List[str]) -> List[List[float]]:
-                    return self.lc_embeddings.embed_documents(input)
-            
-            return ChromaOpenAIEmbeddingFunction(embeddings)
+            from langchain_google_genai import GoogleGenerativeAIEmbeddings
+            embeddings_model = GoogleGenerativeAIEmbeddings(
+                model="models/gemini-embedding-001",
+                google_api_key=api_key
+            )
+            # Custom wrapper class for Chroma embedding interface
+            class GeminiChromaEmbedder(embedding_functions.EmbeddingFunction):
+                def __call__(self, input_texts: list[str]) -> list[list[float]]:
+                    return embeddings_model.embed_documents(input_texts)
+            return GeminiChromaEmbedder()
         except Exception as e:
-            print(f"Warning: Failed to initialize OpenAIEmbeddings ({e}). Falling back to default Chroma embeddings.")
-    
-    # Fallback default sentence transformer embedding function
-    from chromadb.utils import embedding_functions
+            print(f"Note: Gemini embedding wrapper fallback: {e}")
+    # Default fallback embedding function
     return embedding_functions.DefaultEmbeddingFunction()
 
-def extract_text_from_file(file_path: str) -> str:
-    """Extracts raw text content from PDF, MD, or TXT files."""
-    ext = os.path.splitext(file_path)[1].lower()
-    
-    if ext == ".pdf":
-        try:
-            import pypdf
-            reader = pypdf.PdfReader(file_path)
-            pages_text = []
-            for i, page in enumerate(reader.pages):
-                txt = page.extract_text()
-                if txt:
-                    pages_text.append(txt)
-            return "\n\n".join(pages_text)
-        except Exception as e:
-            print(f"Error reading PDF {file_path}: {e}")
-            return ""
-    else:
-        # Markdown or TXT
-        with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
-            return f.read()
+# PDF filename matching dict -> doc_id
+PDF_DOC_MAP = {
+    "01_Support_Policy_v3_CURRENT.pdf": "DOC-POLICY-V3",
+    "02_Support_Policy_v2_DEPRECATED.pdf": "DOC-POLICY-V2",
+    "03_Cancellation_and_Service_Credit_SOP_v4.pdf": "DOC-SOP-CREDIT-V4",
+    "04_Product_Operations_Guide_and_Known_Issues.pdf": "DOC-PRODUCT-GUIDE",
+    "05_Northstar_Logistics_Enterprise_Agreement.pdf": "DOC-AGREEMENT-NORTHSTAR",
+    "06_LumenWorks_Service_Agreement.pdf": "DOC-AGREEMENT-LUMENWORKS"
+}
+
+from tools.data_tool.db import get_db
+from tools.document_tool.models import DocumentChunk
+
+def get_raw_embeddings_model():
+    api_key = os.getenv("GOOGLE_API_KEY")
+    if not api_key:
+        return None
+    try:
+        from langchain_google_genai import GoogleGenerativeAIEmbeddings
+        return GoogleGenerativeAIEmbeddings(
+            model="models/gemini-embedding-001",
+            google_api_key=api_key
+        )
+    except Exception as e:
+        print(f"Note: Error initializing Gemini embeddings: {e}")
+        return None
 
 def run_ingestion():
     base_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../.."))
-    docs_dir = os.path.join(base_dir, "data", "documents")
+    pdf_dir = os.path.join(base_dir, "data", "documents")
 
-    if not os.path.exists(docs_dir):
-        raise FileNotFoundError(f"Documents directory not found at: {docs_dir}")
+    embed_model = get_raw_embeddings_model()
+    if not embed_model:
+        print("Warning: Google API key not found for embeddings.")
+        return
 
-    client = get_chroma_client()
-    embedding_fn = get_embeddings_function()
-    
-    # Reset collection for clean re-indexing
-    try:
-        client.delete_collection("parcelpilot_docs")
-    except Exception:
-        pass
-
-    collection = client.get_or_create_collection(
-        name="parcelpilot_docs",
-        embedding_function=embedding_fn
-    )
-
-    splitter = RecursiveCharacterTextSplitter(
+    text_splitter = RecursiveCharacterTextSplitter(
         chunk_size=800,
         chunk_overlap=120,
-        separators=["\n\n", "\n", ". ", " "]
+        separators=["\n\n", "\n", ". ", "; ", " ", ""]
     )
 
-    total_chunks = 0
-    all_files = glob.glob(os.path.join(docs_dir, "*"))
+    pdf_files = glob.glob(os.path.join(pdf_dir, "*.pdf"))
+    if not pdf_files:
+        print(f"Warning: No PDF files found in {pdf_dir}")
+        return
 
-    for file_path in all_files:
-        filename = os.path.basename(file_path)
-        stem, ext = os.path.splitext(filename)
-        
-        if ext.lower() not in [".pdf", ".md", ".txt"]:
+    chunks_to_insert = []
+
+    for pdf_path in pdf_files:
+        filename = os.path.basename(pdf_path)
+        doc_id = None
+        for key, val in PDF_DOC_MAP.items():
+            if key in filename or filename in key:
+                doc_id = val
+                break
+
+        if not doc_id:
             continue
 
-        # Check exact file map first
-        meta: Optional[SourceMeta] = None
-        target_doc_id = EXACT_FILE_MAP.get(stem.lower())
-        
-        if target_doc_id:
-            meta = source_registry.get(target_doc_id)
-
+        meta: SourceMeta = SOURCE_REGISTRY.get(doc_id)
         if not meta:
-            # Fallback search by doc_id or stem in registry
-            for m in source_registry.list_all():
-                if m.doc_id.lower() in filename.lower() or stem.lower() in m.doc_id.lower():
-                    meta = m
-                    break
-        
-        if not meta:
-            # Create a dynamic metadata entry if file is newly added without registry entry
-            doc_id = f"DOC-{stem.upper().replace(' ', '_').replace('-', '_')}"
-            meta = SourceMeta(
-                doc_id=doc_id,
-                title=stem.replace("_", " ").replace("-", " ").title(),
-                source_type=SourceType.GENERAL_POLICY,
-                status=SourceStatus.CURRENT,
-                version="v1.0",
-                customer_scope=None,
-                authority_rank=2
-            )
-
-        text_content = extract_text_from_file(file_path)
-        if not text_content.strip():
-            print(f"Skipping empty or unreadable file: {filename}")
             continue
 
-        raw_chunks = splitter.split_text(text_content)
+        loader = PyPDFLoader(pdf_path)
+        pages = loader.load()
+        full_text = "\n".join([page.page_content for page in pages])
 
-        ids = []
-        documents = []
-        metadatas = []
+        chunks = text_splitter.split_text(full_text)
+        print(f"Embedding {len(chunks)} chunks for '{filename}' -> {meta.title}...")
 
-        for idx, chunk in enumerate(raw_chunks):
-            chunk_id = f"{meta.doc_id}_chunk_{idx}_{stem}"
-            ids.append(chunk_id)
-            documents.append(chunk)
-            
-            # Per-chunk provenance metadata
-            metadatas.append({
-                "chunk_id": chunk_id,
+        # Batch embed all chunks for this PDF
+        vectors = embed_model.embed_documents(chunks)
+
+        for idx, (chunk_text, vector) in enumerate(zip(chunks, vectors)):
+            chunk_id = f"{doc_id}-CHK-{idx+1:03d}"
+            chunks_to_insert.append({
+                "id": chunk_id,
                 "doc_id": meta.doc_id,
                 "title": meta.title,
                 "source_type": meta.source_type.value,
                 "status": meta.status.value,
                 "version": meta.version,
-                "customer_scope": meta.customer_scope or "NONE",
-                "authority_rank": meta.authority_rank
+                "customer_scope": meta.customer_scope or "universal",
+                "authority_rank": meta.authority_rank,
+                "deprecated": meta.status.value == "deprecated",
+                "text": chunk_text,
+                "embedding": vector
             })
 
-        if ids:
-            collection.upsert(
-                ids=ids,
-                documents=documents,
-                metadatas=metadatas
+    # Save into Supabase pgvector table
+    with get_db() as db:
+        for item in chunks_to_insert:
+            chunk_obj = DocumentChunk(
+                id=item["id"],
+                doc_id=item["doc_id"],
+                title=item["title"],
+                source_type=item["source_type"],
+                status=item["status"],
+                version=item["version"],
+                customer_scope=item["customer_scope"],
+                authority_rank=item["authority_rank"],
+                deprecated=item["deprecated"],
+                text=item["text"],
+                embedding=item["embedding"]
             )
-            total_chunks += len(ids)
-            print(f"Ingested {len(ids)} chunks for '{filename}' -> {meta.title} ({meta.doc_id}, Rank: {meta.authority_rank})")
+            db.merge(chunk_obj)
+        db.commit()
 
-    print(f"Ingestion complete. Total chunks in parcelpilot_docs: {total_chunks}")
+    print(f"Supabase pgvector Ingestion complete! Total chunks in Supabase document_chunks: {len(chunks_to_insert)}")
 
 if __name__ == "__main__":
     run_ingestion()

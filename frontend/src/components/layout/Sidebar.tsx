@@ -19,9 +19,10 @@ import {
   Search,
   LogOut,
   User,
-  Sliders
+  Sliders,
+  Check
 } from 'lucide-react';
-import { useWorkspace } from '@/lib/context/WorkspaceContext';
+import { useWorkspace, EnterpriseWorkspace } from '@/lib/context/WorkspaceContext';
 import { apiService } from '@/lib/services/api';
 import { Investigation } from '@/lib/types';
 import { Tooltip } from '../common/Tooltip';
@@ -32,13 +33,22 @@ function SidebarContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  const { sidebarOpen, sidebarWidth, toggleSidebar, setSidebarWidth } = useWorkspace();
+  const {
+    sidebarOpen,
+    sidebarWidth,
+    toggleSidebar,
+    setSidebarWidth,
+    activeWorkspace,
+    allWorkspaces,
+    setActiveWorkspace
+  } = useWorkspace();
 
   const [isDragging, setIsDragging] = useState(false);
   const [investigations, setInvestigations] = useState<Investigation[]>([]);
   const [historySearch, setHistorySearch] = useState('');
   const [selectedInvId, setSelectedInvId] = useState<string | null>(null);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
+  const [isWorkspaceMenuOpen, setIsWorkspaceMenuOpen] = useState(false);
 
   // Fetch investigations for sidebar history
   useEffect(() => {
@@ -152,14 +162,58 @@ function SidebarContent() {
 
       {/* Workspace Selector (Expanded only) */}
       {sidebarOpen && (
-        <div className="p-2 border-b border-zinc-800/80">
-          <button className="w-full flex items-center justify-between px-2.5 py-1.5 rounded bg-zinc-900/80 border border-zinc-800 hover:border-zinc-700 text-zinc-200 transition-all text-left">
-            <div className="flex items-center gap-2 truncate">
-              <Building2 className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-              <span className="truncate font-medium text-[11px]">Northstar Operations</span>
+        <div className="p-2 border-b border-zinc-800/80 relative">
+          <button
+            onClick={() => setIsWorkspaceMenuOpen(!isWorkspaceMenuOpen)}
+            className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-zinc-900/80 border border-zinc-800 hover:border-zinc-700 text-zinc-200 transition-all text-left group"
+          >
+            <div className="flex items-center gap-2 truncate min-w-0">
+              <Building2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <div className="flex flex-col min-w-0 truncate">
+                <span className="truncate font-semibold text-[11px] text-zinc-100">{activeWorkspace.name}</span>
+                <span className="text-[9px] font-mono text-zinc-500 truncate">{activeWorkspace.accountId}</span>
+              </div>
             </div>
-            <ChevronDown className="w-3 h-3 text-zinc-500 shrink-0" />
+            <ChevronDown className={clsx('w-3.5 h-3.5 text-zinc-500 shrink-0 transition-transform duration-150', isWorkspaceMenuOpen && 'rotate-180 text-emerald-400')} />
           </button>
+
+          {/* Workspace Dropdown Popover */}
+          {isWorkspaceMenuOpen && (
+            <div className="absolute top-full left-2 right-2 mt-1 bg-zinc-900 border border-zinc-800 rounded-xl shadow-2xl z-50 p-1 space-y-1 animate-in fade-in zoom-in-95 duration-100 font-sans">
+              <div className="px-2 py-1 text-[10px] font-mono text-zinc-500 uppercase tracking-wider border-b border-zinc-800/60 flex items-center justify-between">
+                <span>Select Enterprise Tenant</span>
+                <span className="text-emerald-400 font-semibold">{allWorkspaces.length} active</span>
+              </div>
+
+              {allWorkspaces.map((ws: EnterpriseWorkspace) => {
+                const isActive = ws.id === activeWorkspace.id;
+                return (
+                  <button
+                    key={ws.id}
+                    onClick={() => {
+                      setActiveWorkspace(ws);
+                      setIsWorkspaceMenuOpen(false);
+                    }}
+                    className={clsx(
+                      'w-full flex items-center justify-between p-2 rounded-lg text-left transition-all text-xs group',
+                      isActive ? 'bg-zinc-800/90 text-zinc-100' : 'hover:bg-zinc-800/50 text-zinc-300'
+                    )}
+                  >
+                    <div className="flex items-center gap-2 truncate min-w-0">
+                      <div className={clsx('w-6 h-6 rounded-md flex items-center justify-center text-[10px] font-bold shrink-0', ws.badgeColor)}>
+                        {ws.shortName[0]}
+                      </div>
+                      <div className="flex flex-col min-w-0 truncate">
+                        <span className="font-medium text-[11px] truncate group-hover:text-zinc-100">{ws.name}</span>
+                        <span className="text-[9px] font-mono text-zinc-500 truncate">{ws.accountId} • {ws.tier}</span>
+                      </div>
+                    </div>
+                    {isActive && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
