@@ -19,13 +19,32 @@ backend_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
 if backend_dir not in sys.path:
     sys.path.insert(0, backend_dir)
 
-from langchain_community.document_loaders import PyPDFLoader
-from langchain_text_splitters import RecursiveCharacterTextSplitter
-import chromadb
-from chromadb.utils import embedding_functions
+from pypdf import PdfReader
+try:
+    from langchain_text_splitters import RecursiveCharacterTextSplitter
+except ImportError:
+    class RecursiveCharacterTextSplitter:  # type: ignore
+        def __init__(self, chunk_size=800, chunk_overlap=120, separators=None):
+            self.chunk_size = chunk_size
+            self.chunk_overlap = chunk_overlap
+        def split_text(self, text: str) -> list:
+            chunks = []
+            start = 0
+            while start < len(text):
+                end = min(start + self.chunk_size, len(text))
+                chunks.append(text[start:end])
+                start += self.chunk_size - self.chunk_overlap
+                if start >= len(text):
+                    break
+            return chunks
+
 from tools.document_tool.source_registry import SOURCE_REGISTRY, SourceMeta
 
 def get_chroma_client():
+    try:
+        import chromadb
+    except ImportError:
+        return None
     chroma_host = os.getenv("CHROMA_SERVER_HOST") or os.getenv("CHROMA_HOST")
     if chroma_host:
         port = int(os.getenv("CHROMA_SERVER_PORT", "8000"))
@@ -124,9 +143,8 @@ def run_ingestion():
         if not meta:
             continue
 
-        loader = PyPDFLoader(pdf_path)
-        pages = loader.load()
-        full_text = "\n".join([page.page_content for page in pages])
+        reader = PdfReader(pdf_path)
+        full_text = "\n".join([page.extract_text() or "" for page in reader.pages])
 
         chunks = text_splitter.split_text(full_text)
         print(f"Embedding {len(chunks)} chunks for '{filename}' -> {meta.title}...")
