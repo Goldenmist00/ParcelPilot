@@ -1,8 +1,9 @@
 """
 ParcelPilot AI Agent — Graph Nodes
 
-Implements node logic for routing, Document Tool RAG retrieval, Data Tool SQL lookups,
-evidence reasoning synthesis via Gemini (ChatGoogleGenerativeAI), and Action Tool proposal.
+Implements node logic for routing, Document Tool RAG retrieval with safe in-memory TTL caching,
+Data Tool SQL lookups, memory/token caps, evidence reasoning synthesis via Gemini, post-generation
+traceability checks, and Action Tool proposal.
 """
 
 import sys
@@ -10,7 +11,6 @@ import os
 import site
 import re
 import time
-from datetime import datetime
 
 from typing import Dict, Any, List, Optional
 from pydantic import BaseModel, Field
@@ -21,32 +21,72 @@ user_site = site.getusersitepackages()
 if user_site not in sys.path:
     sys.path.insert(0, user_site)
 
-app_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-if app_dir not in sys.path:
-    sys.path.insert(0, app_dir)
+backend_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
+if backend_dir not in sys.path:
+    sys.path.insert(0, backend_dir)
 
 from tools.document_tool import search_documents
-from tools.data_tool.db import get_db
-from tools.data_tool.models import Order, Ticket, Account
-from tools.data_tool.query import verify_rbac_authorization
+from tools.data_tool import (
+    get_order,
+    get_ticket,
+    get_account,
+    get_tickets_for_account,
+    calculate_sla_status,
+    calculate_cancellation_eligibility
+)
 from tools.action_tool import prepare_action
 from agent.state import AgentState
-from agent.limits import MAX_ITERATIONS, MAX_RETRIEVED_CHUNKS, MAX_TOOL_OUTPUT_CHARS
+from agent.limits import (
+    MAX_ITERATIONS,
+    MAX_RETRIEVED_CHUNKS,
+    MAX_CONVERSATION_MESSAGES,
+    MAX_TOOL_OUTPUT_CHARS,
+    MAX_OPERATIONAL_DATA_RECORDS
+)
+from agent.cache import document_cache
 from agent.prompts import ROUTE_SYSTEM_PROMPT, REASON_SYSTEM_PROMPT
+from agent.traceability import validate_answer_traceability
 
-def get_gemini_llm():
+def invoke_gemini_with_fallback(messages: List[Dict[str, str]]) -> Optional[str]:
+    """
+    Invokes Gemini with multi-model fallback across the available model tiers:
+    (gemini-3.6-flash -> gemini-3.7-flash -> gemini-3.5-flash -> gemini-flash-latest)
+    using native google.generativeai to avoid AFC deprecation warnings.
+    """
     api_key = os.getenv("GOOGLE_API_KEY")
     if not api_key:
         return None
-    try:
-        from langchain_google_genai import ChatGoogleGenerativeAI
-        return ChatGoogleGenerativeAI(
-            model="gemini-2.5-flash",
-            google_api_key=api_key,
-            temperature=0.1
-        )
-    except Exception:
-        return None
+
+    import google.generativeai as genai
+    genai.configure(api_key=api_key)
+
+    system_instruction = None
+    user_prompt = ""
+    for msg in messages:
+        if msg.get("role") == "system":
+            system_instruction = msg.get("content")
+        elif msg.get("role") == "user":
+            user_prompt = msg.get("content", "")
+
+    candidate_models = ["gemini-3.6-flash", "gemini-3.7-flash", "gemini-3.5-flash", "gemini-flash-latest"]
+
+    for model_name in candidate_models:
+        try:
+            if system_instruction:
+                model = genai.GenerativeModel(model_name, system_instruction=system_instruction)
+            else:
+                model = genai.GenerativeModel(model_name)
+            
+            response = model.generate_content(user_prompt)
+            if response and response.text:
+                return response.text.strip()
+        except Exception as e:
+            err_str = str(e)
+            if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str or "404" in err_str or "quota" in err_str.lower():
+                continue
+            else:
+                print(f"Gemini LLM invocation notice ({model_name}): {err_str[:120]}")
+    return None
 
 class RouteDecisionEnum(str, Enum):
     RETRIEVE_DOCS = "retrieve_docs"
@@ -71,7 +111,7 @@ def extract_ids_from_query(query: str) -> Dict[str, str]:
 
     if "northstar" in query.lower():
         ids["customer_name"] = "Northstar"
-    elif "lumenworks" in query.lower() or "lumen" in query.lower():
+    elif "lumenworks" in query.lower():
         ids["customer_name"] = "LumenWorks"
     elif "apex" in query.lower():
         ids["customer_name"] = "Apex"
@@ -80,7 +120,7 @@ def extract_ids_from_query(query: str) -> Dict[str, str]:
 
 def route_node(state: AgentState) -> Dict[str, Any]:
     """
-    Decides the next operational step using context heuristics or Gemini structured output.
+    Decides the next step using route efficiency heuristics and no-result loop prevention.
     Safety cap: forces 'reason' if iteration_count >= MAX_ITERATIONS.
     """
     current_iters = state.get("iteration_count", 0)
@@ -96,56 +136,90 @@ def route_node(state: AgentState) -> Dict[str, Any]:
     operational_data = state.get("operational_data", {})
     prepared_actions = state.get("prepared_actions", [])
 
-    # If an RBAC denial occurred, immediately transition to reason to surface the access restriction
-    if "rbac_denial" in operational_data:
-        return {"next_step": "reason", "iteration_count": current_iters + 1}
+    has_docs = len(retrieved_docs) > 0
+    has_data = bool(operational_data.get("order") or operational_data.get("ticket"))
 
-    # 1. Action proposal request takes precedence if explicit action requested and data gathered
-    is_action_query = any(w in query.lower() for w in ["escalate", "escalation", "propose action", "assign team", "confirm action"])
-    if is_action_query and len(prepared_actions) == 0:
-        if not operational_data.get("ticket") and "ticket_id" in extracted:
-            return {"next_step": "retrieve_data", "iteration_count": current_iters + 1}
-        return {"next_step": "propose_action", "iteration_count": current_iters + 1}
+    has_order_req = "order_id" in extracted or "ticket_id" in extracted or "order" in query.lower() or "ticket" in query.lower()
+    has_doc_req = any(w in query.lower() for w in ["cancel", "fee", "policy", "agreement", "sop", "sla", "waiver", "barcode", "label", "cooling", "specs"])
 
-    # 2. Data Tool query needed if order/ticket/account mentioned
-    has_data_req = any(k in extracted for k in ["order_id", "ticket_id", "customer_name"]) or any(w in query.lower() for w in ["order", "ticket", "carrier", "delay", "sla", "transit", "pickup", "delivery", "status"])
-    if has_data_req and not operational_data.get("order") and not operational_data.get("ticket"):
+    needs_data = has_order_req and not has_data and not state.get("no_data_found")
+    needs_docs = has_doc_req and not has_docs and not state.get("no_docs_found")
+
+    # 1. Fetch missing operational database facts
+    if needs_data:
         return {"next_step": "retrieve_data", "iteration_count": current_iters + 1}
 
-    # 3. Document Tool RAG vector search should ALWAYS run if not yet retrieved
-    if len(retrieved_docs) == 0:
+    # 2. Fetch missing policy / agreement documents
+    if needs_docs:
         return {"next_step": "retrieve_docs", "iteration_count": current_iters + 1}
 
-    # 4. Once data and docs are retrieved, proceed to reasoning synthesis
+    # 3. Action proposal request takes precedence if explicit action requested and data gathered
+    is_action_query = any(w in query.lower() for w in ["escalate", "escalation", "propose action", "assign team"])
+    if is_action_query and len(prepared_actions) == 0:
+        return {"next_step": "propose_action", "iteration_count": current_iters + 1}
+
+    # 4. Default to reasoning
     return {"next_step": "reason", "iteration_count": current_iters + 1}
 
 def retrieve_docs_node(state: AgentState) -> Dict[str, Any]:
-    """Invokes Document Tool RAG search and applies MAX_RETRIEVED_CHUNKS cap."""
+    """
+    Invokes Document Tool RAG search with safe in-memory TTL caching,
+    enforces MAX_TOOL_OUTPUT_CHARS truncation, and preserves highest-authority chunks up to MAX_RETRIEVED_CHUNKS.
+    """
     t0 = time.time()
     query = state.get("query", "")
+    scope = state.get("requesting_scope") or state.get("customer_id")
+
     extracted = extract_ids_from_query(query)
-    scope = extracted.get("customer_name") or state.get("requesting_scope") or state.get("customer_id")
+    if "customer_name" in extracted and not scope:
+        scope = extracted["customer_name"]
 
     try:
-        rag_res = search_documents(query=query, customer_scope=scope, top_k=4)
+        # Check safe in-memory TTL cache (5-minute TTL)
+        cached_res = document_cache.get(query=query, customer_scope=scope, top_k=4)
+        is_cached = cached_res is not None
+        if is_cached:
+            rag_res = cached_res
+        else:
+            rag_res = search_documents(query=query, customer_scope=scope, top_k=4)
+            document_cache.set(query=query, result=rag_res, customer_scope=scope, top_k=4)
+
+        if not hasattr(rag_res, "chunks"):
+            raise ValueError("Document Tool returned malformed search result object")
+
         existing_docs = list(state.get("retrieved_documents", []))
+        no_docs_found = len(rag_res.chunks) == 0
+
         for c in rag_res.chunks:
+            if not getattr(c, "chunk_id", None) or not getattr(c, "text", None):
+                continue
+
+            # Enforce MAX_TOOL_OUTPUT_CHARS per chunk with explicit notice
+            raw_text = c.text or ""
+            if len(raw_text) > MAX_TOOL_OUTPUT_CHARS:
+                excess = len(raw_text) - MAX_TOOL_OUTPUT_CHARS
+                truncated_text = raw_text[:MAX_TOOL_OUTPUT_CHARS] + f"... [truncated, {excess} more characters available]"
+            else:
+                truncated_text = raw_text
+
             doc_item = {
                 "chunk_id": c.chunk_id,
                 "doc_id": c.doc_id,
                 "title": c.title,
-                "source_type": c.source_type.value,
-                "status": c.status.value,
+                "source_type": c.source_type.value if hasattr(c.source_type, "value") else str(c.source_type),
+                "status": c.status.value if hasattr(c.status, "value") else str(c.status),
                 "version": c.version,
                 "customer_scope": c.customer_scope,
-                "authority_rank": c.authority_rank,
-                "text": c.text[:MAX_TOOL_OUTPUT_CHARS],
+                "authority_rank": int(c.authority_rank),
+                "text": truncated_text,
                 "similarity_score": c.similarity_score,
                 "deprecated": c.deprecated
             }
+            # Deduplicate by chunk_id
             if not any(d["chunk_id"] == c.chunk_id for d in existing_docs):
                 existing_docs.append(doc_item)
 
+        # Authority-Preserving Cap: Sort by (authority_rank, -similarity_score) and keep top MAX_RETRIEVED_CHUNKS (6)
         existing_docs.sort(key=lambda d: (d["authority_rank"], -d["similarity_score"]))
         capped_docs = existing_docs[:MAX_RETRIEVED_CHUNKS]
 
@@ -153,177 +227,98 @@ def retrieve_docs_node(state: AgentState) -> Dict[str, Any]:
         tool_activity = list(state.get("tool_activity", []))
         tool_activity.append({
             "tool": "Document Tool",
-            "status": "completed",
+            "status": "cached" if is_cached else ("completed" if not no_docs_found else "no_results"),
             "duration_ms": duration_ms,
-            "detail": f"Retrieved {len(rag_res.chunks)} chunks (Capped at {len(capped_docs)})"
+            "detail": f"{'Cached' if is_cached else 'Retrieved'} {len(rag_res.chunks)} chunks (Retaining top {len(capped_docs)} by authority)"
         })
+
         return {
             "retrieved_documents": capped_docs,
-            "tool_activity": tool_activity
+            "no_docs_found": no_docs_found,
+            "tool_activity": tool_activity,
+            "cache_hits": state.get("cache_hits", 0) + (1 if is_cached else 0),
+            "warnings": list(state.get("warnings", [])) + rag_res.warnings
         }
     except Exception as e:
         warnings = list(state.get("warnings", []))
         warnings.append(f"Document Tool retrieval error: {str(e)}")
-        return {"warnings": warnings}
-
-def verify_rbac_authorization(resource_account_id: str, resource_customer_name: str, requesting_scope: Optional[str] = None) -> bool:
-    """Enforces multi-tenant data isolation."""
-    if not requesting_scope:
-        return True
-    req_clean = requesting_scope.strip().lower()
-
-    if "northstar" in req_clean or "101" in req_clean or "acc-northstar" in req_clean:
-        req_target = "northstar"
-    elif "lumen" in req_clean or "102" in req_clean or "acc-lumen" in req_clean:
-        req_target = "lumen"
-    elif "apex" in req_clean or "103" in req_clean or "acc-apex" in req_clean:
-        req_target = "apex"
-    else:
-        req_target = req_clean
-
-    cust_clean = resource_customer_name.strip().lower()
-    acc_clean = resource_account_id.strip().lower()
-
-    if req_target not in cust_clean and req_target not in acc_clean:
-        raise PermissionError(f"Multi-tenant RBAC violation: Requesting scope '{requesting_scope}' cannot access records belonging to {resource_customer_name} ({resource_account_id})")
-    return True
+        return {"no_docs_found": True, "warnings": warnings}
 
 def retrieve_data_node(state: AgentState) -> Dict[str, Any]:
-    """Invokes Data Tool structured queries in a single database session for minimal network latency."""
+    """
+    Invokes Data Tool structured queries, validates schema shapes, enforces MAX_OPERATIONAL_DATA_RECORDS cap,
+    and records latency in tool_activity.
+    """
     t0 = time.time()
     query = state.get("query", "")
+    scope = state.get("requesting_scope")
     extracted = extract_ids_from_query(query)
-    customer_id = state.get("customer_id") or state.get("requesting_scope")
-    scope = extracted.get("customer_name") or customer_id
-
-    target_order_id = state.get("order_id") or extracted.get("order_id")
-    target_ticket_id = state.get("ticket_id") or extracted.get("ticket_id")
-
-    # If neither explicit in state/query, infer context default based on customer scope:
-    if not target_order_id and not target_ticket_id:
-        if scope and ("lumen" in str(scope).lower() or "102" in str(scope).lower()):
-            target_order_id = "ORD-1002"
-            target_ticket_id = "T-1043"
-        elif scope and ("apex" in str(scope).lower() or "103" in str(scope).lower()):
-            target_order_id = "ORD-1003"
-            target_ticket_id = "T-1044"
-        else:
-            if any(w in query.lower() for w in ["ticket", "t-", "escalat", "sla"]):
-                target_ticket_id = "T-1042"
-            else:
-                target_order_id = "ORD-1001"
 
     op_data = dict(state.get("operational_data", {}))
     warnings = list(state.get("warnings", []))
-    queried_items = []
+    data_found = False
 
-    with get_db() as db:
-        if target_order_id:
-            try:
-                ord_obj = db.query(Order).filter(Order.order_id == target_order_id).first()
-                if ord_obj:
-                    acc_name = ord_obj.account.customer_name if ord_obj.account else "Customer"
-                    verify_rbac_authorization(ord_obj.account_id, acc_name, scope)
-                    op_data["order"] = {
-                        "order_id": ord_obj.order_id,
-                        "account_id": ord_obj.account_id,
-                        "customer_name": acc_name,
-                        "status": ord_obj.status,
-                        "carrier": ord_obj.carrier,
-                        "pickup_time": ord_obj.pickup_time.strftime("%Y-%m-%d %H:%M UTC") if ord_obj.pickup_time else None,
-                        "delivery_time": ord_obj.delivery_time.strftime("%Y-%m-%d %H:%M UTC") if ord_obj.delivery_time else None,
-                        "exceptions": ord_obj.exceptions,
-                        "cancellation_fee_standard": ord_obj.cancellation_fee_standard
-                    }
-                    delay_hours = 0.0
-                    if ord_obj.exceptions:
-                        match = re.search(r"(\d+(?:\.\d+)?)\s*hours?", ord_obj.exceptions, re.IGNORECASE)
-                        if match:
-                            delay_hours = float(match.group(1))
-                        elif "delay" in ord_obj.exceptions.lower():
-                            delay_hours = 2.5
-                    op_data["cancellation_facts"] = {
-                        "order_id": ord_obj.order_id,
-                        "account_id": ord_obj.account_id,
-                        "status": ord_obj.status,
-                        "exception_type": "Carrier Exception" if ord_obj.exceptions else "None",
-                        "delay_duration_hours": delay_hours,
-                        "standard_fee_applies": ord_obj.status.lower() != "draft"
-                    }
-                    queried_items.append(f"Order {target_order_id}")
-            except PermissionError as pe:
-                op_data["rbac_denial"] = str(pe)
+    if "order_id" in extracted:
+        try:
+            ord_res = get_order(extracted["order_id"], requesting_scope=scope)
+            cancel_facts = calculate_cancellation_eligibility(extracted["order_id"], requesting_scope=scope)
+            if ord_res and hasattr(ord_res, "order_id"):
+                op_data["order"] = ord_res.model_dump()
+                op_data["cancellation_facts"] = cancel_facts.model_dump()
+                data_found = True
+        except PermissionError as pe:
+            op_data["rbac_denial"] = str(pe)
+            warnings.append(str(pe))
+        except Exception as e:
+            op_data["order_error"] = str(e)
+
+    if "ticket_id" in extracted:
+        try:
+            tkt_res = get_ticket(extracted["ticket_id"], requesting_scope=scope)
+            sla_res = calculate_sla_status(extracted["ticket_id"], requesting_scope=scope)
+            if tkt_res and hasattr(tkt_res, "ticket_id"):
+                op_data["ticket"] = tkt_res.model_dump()
+                op_data["sla_status"] = sla_res.model_dump()
+                data_found = True
+        except PermissionError as pe:
+            op_data["rbac_denial"] = str(pe)
+            if str(pe) not in warnings:
                 warnings.append(str(pe))
-            except Exception as e:
-                op_data["order_error"] = str(e)
+        except Exception:
+            pass
 
-        if target_ticket_id:
-            try:
-                tkt_obj = db.query(Ticket).filter(Ticket.ticket_id == target_ticket_id).first()
-                if tkt_obj:
-                    acc_name = tkt_obj.account.customer_name if tkt_obj.account else "Customer"
-                    verify_rbac_authorization(tkt_obj.account_id, acc_name, scope)
-                    op_data["ticket"] = {
-                        "ticket_id": tkt_obj.ticket_id,
-                        "account_id": tkt_obj.account_id,
-                        "customer_name": acc_name,
-                        "order_id": tkt_obj.order_id,
-                        "severity": tkt_obj.severity,
-                        "sla_deadline": tkt_obj.sla_deadline.strftime("%Y-%m-%d %H:%M UTC"),
-                        "status": tkt_obj.status,
-                        "assigned_team": tkt_obj.assigned_team
-                    }
-                    now = datetime.utcnow()
-                    remaining_minutes = (tkt_obj.sla_deadline - now).total_seconds() / 60.0
-                    mins = int(abs(remaining_minutes))
-                    if remaining_minutes <= 0:
-                        formatted = f"Breached {mins // 60}h {mins % 60}m ago"
-                        risk_level = "breached"
-                    elif remaining_minutes <= 120:
-                        formatted = f"{mins // 60}h {mins % 60}m remaining (At Risk)"
-                        risk_level = "approaching_breach"
-                    else:
-                        formatted = f"{mins // 60}h {mins % 60}m remaining (On Track)"
-                        risk_level = "on_track"
-                    op_data["sla_status"] = {
-                        "ticket_id": tkt_obj.ticket_id,
-                        "sla_deadline": tkt_obj.sla_deadline.strftime("%Y-%m-%d %H:%M UTC"),
-                        "time_remaining_minutes": round(remaining_minutes, 1),
-                        "time_remaining_formatted": formatted,
-                        "risk_level": risk_level,
-                        "status": tkt_obj.status
-                    }
-                    queried_items.append(f"Ticket {target_ticket_id}")
-            except PermissionError as pe:
-                op_data["rbac_denial"] = str(pe)
-                if str(pe) not in warnings:
-                    warnings.append(str(pe))
-            except Exception:
-                pass
+    # Enforce MAX_OPERATIONAL_DATA_RECORDS cap
+    if len(op_data) > MAX_OPERATIONAL_DATA_RECORDS:
+        capped_items = list(op_data.items())[:MAX_OPERATIONAL_DATA_RECORDS]
+        op_data = dict(capped_items)
 
     duration_ms = int((time.time() - t0) * 1000)
     tool_activity = list(state.get("tool_activity", []))
     tool_activity.append({
         "tool": "Data Tool",
-        "status": "completed",
+        "status": "completed" if data_found else "no_results",
         "duration_ms": duration_ms,
-        "detail": f"Queried {' & '.join(queried_items) if queried_items else 'Operational Data'}"
+        "detail": f"Queried Data Tool for {extracted}"
     })
 
     return {
         "operational_data": op_data,
+        "no_data_found": not data_found,
         "tool_activity": tool_activity,
         "warnings": warnings
     }
 
 def reason_node(state: AgentState) -> Dict[str, Any]:
     """
-    Synthesizes evidence documents and operational database records using Gemini LLM.
-    Resolves hierarchy conflicts, cites source provenance, and answers user inquiry accurately.
+    Synthesizes evidence documents, operational database records, and multi-turn conversation history using Gemini LLM.
+    Enforces conversation summarization cap (MAX_CONVERSATION_MESSAGES) and post-generation traceability validation.
     """
+    t0 = time.time()
     query = state.get("query", "").strip()
     docs = state.get("retrieved_documents", [])
     op_data = state.get("operational_data", {})
+    warnings = list(state.get("warnings", []))
+    history_messages = state.get("messages", [])
 
     if "rbac_denial" in op_data:
         return {
@@ -337,6 +332,37 @@ def reason_node(state: AgentState) -> Dict[str, Any]:
             "final_answer": "I don't have sufficient evidence to determine this. No policy documents or operational records exist in the database addressing hazardous or non-standard inquiries.",
             "conflict_detected": False
         }
+
+    # Context Minimization & Conversation Condensation (MAX_CONVERSATION_MESSAGES = 10)
+    history_context_str = ""
+    if len(history_messages) > MAX_CONVERSATION_MESSAGES:
+        older_turns = history_messages[:-4]
+        recent_turns = history_messages[-4:]
+        
+        # Summarize older turns into a concise briefing
+        summary_snippets = []
+        for m in older_turns:
+            sender = "User" if m.get("role") == "user" or m.get("sender") == "user" else "AI"
+            text = m.get("content") or m.get("decision") or ""
+            if text.strip():
+                summary_snippets.append(f"{sender}: {text[:100]}...")
+        condensed_summary = "[Summary of earlier conversation: " + " | ".join(summary_snippets) + "]"
+
+        recent_lines = []
+        for msg in recent_turns[:-1]: # exclude current query
+            sender_label = "User" if msg.get("role") == "user" or msg.get("sender") == "user" else "ParcelPilot AI"
+            text = msg.get("content") or msg.get("decision") or ""
+            if text.strip():
+                recent_lines.append(f"{sender_label}: {text.strip()}")
+        history_context_str = condensed_summary + "\n\n" + "\n".join(recent_lines)
+    else:
+        history_lines = []
+        for msg in history_messages[:-1]:
+            sender_label = "User" if msg.get("role") == "user" or msg.get("sender") == "user" else "ParcelPilot AI"
+            text = msg.get("content") or msg.get("decision") or ""
+            if text.strip():
+                history_lines.append(f"{sender_label}: {text.strip()}")
+        history_context_str = "\n".join(history_lines) if history_lines else "No previous conversation history in this session."
 
     # Format operational database context
     op_context_lines = []
@@ -355,32 +381,39 @@ def reason_node(state: AgentState) -> Dict[str, Any]:
 
     op_context_str = "\n".join(op_context_lines) if op_context_lines else "No specific operational database records."
 
-    # Format document evidence context
+    # Format unique document evidence context (avoiding duplicate chunks in prompt)
+    seen_chunk_ids = set()
     doc_context_lines = []
     for d in docs:
+        c_id = d.get("chunk_id")
+        if c_id and c_id in seen_chunk_ids:
+            continue
+        if c_id:
+            seen_chunk_ids.add(c_id)
         doc_context_lines.append(f"Source [{d.get('title')} ({d.get('doc_id')}, Rank: {d.get('authority_rank')}, Version: {d.get('version')}, Scope: {d.get('customer_scope')})]:\n{d.get('text')}\n")
     doc_context_str = "\n---\n".join(doc_context_lines) if doc_context_lines else "No specific document evidence retrieved."
 
-    # Detect hierarchical conflicts between Customer Agreement (Rank 0) and General Policy (Rank 2)
+    # Detect hierarchical conflicts between Customer Agreement (Rank 0) and General Policy/SOP (Rank >= 1)
     has_rank_0 = any(d.get("authority_rank") == 0 for d in docs)
-    has_rank_2 = any(d.get("authority_rank") == 2 for d in docs)
-    conflict_detected = has_rank_0 and has_rank_2
+    has_higher_ranks = any(d.get("authority_rank", 0) >= 1 for d in docs)
+    conflict_detected = has_rank_0 and has_higher_ranks
 
-    llm = get_gemini_llm()
-    if llm:
-        system_instruction = (
-            "You are ParcelPilot AI, an elite support operations intelligence copilot.\n"
-            "Analyze the operational facts, retrieved policy/contract documents, and technical context to directly answer the user's specific inquiry.\n\n"
-            "CORE PRINCIPLES:\n"
-            "1. ALWAYS address the user's exact question conversationally, clearly, and thoroughly in clean Markdown.\n"
-            "2. For operational investigations (order cancellation fee waivers, ticket SLA breaches, customer disputes): State the conclusion clearly upfront, explain the operational context, cite specific clauses (e.g. Northstar Enterprise Agreement §4.2, Support Policy v3 §8.1), and explain hierarchy precedence (Rank 0 agreement overrides general policy).\n"
-            "3. For technical, architectural, or tool improvement questions (e.g. Document Tool chunking, Data Tool optimizations, system architecture): Provide a structured, expert explanation with clear numbered headings, bullet points, and code/configuration examples.\n"
-            "4. If a specific order ID or ticket ID is requested that does not exist in the database, clearly state that the specific identifier was not found in active records.\n"
-            "5. Format all output in clean, readable GitHub-flavored Markdown."
-        )
+    system_instruction = (
+        "You are ParcelPilot AI, an elite support operations intelligence copilot with multi-turn conversation awareness.\n"
+        "Analyze the ongoing conversation history, operational database records, and retrieved policy documents to directly answer the user's specific inquiry.\n\n"
+        "CORE PRINCIPLES:\n"
+        "1. Address the user conversationally and accurately. Maintain full continuity with prior messages in the conversation.\n"
+        "2. For operational investigations (order fee waivers, ticket SLAs, carrier delays): State conclusions clearly, cite specific clauses (e.g. Northstar Enterprise Agreement §4.2), and resolve contract overrides (Rank 0 agreement overrides general policy).\n"
+        "3. For technical, architectural, or tool improvement questions: Provide comprehensive, structured explanations with clear headings, bullet points, and code/configuration examples.\n"
+        "4. Format all output in clean, readable GitHub-flavored Markdown."
+    )
 
-        user_prompt = f"""
-User Query: {query}
+    user_prompt = f"""
+--- CONVERSATION HISTORY ---
+{history_context_str}
+
+--- CURRENT USER QUERY ---
+{query}
 
 --- OPERATIONAL DATABASE RECORDS ---
 {op_context_str}
@@ -388,25 +421,61 @@ User Query: {query}
 --- RETRIEVED POLICY & AGREEMENT DOCUMENTS ---
 {doc_context_str}
 
-Provide a direct, thorough, and articulate response to the user query based on the above context.
+Provide a direct, thorough, and context-aware response to the user query based on the above operational context and conversation history.
 """
-        try:
-            response = llm.invoke([
-                {"role": "system", "content": system_instruction},
-                {"role": "user", "content": user_prompt}
-            ])
-            answer_text = response.content.strip()
-            return {
-                "final_answer": answer_text,
-                "conflict_detected": conflict_detected
-            }
-        except Exception as e:
-            print(f"Gemini LLM invocation error: {e}")
+    answer_text = invoke_gemini_with_fallback([
+        {"role": "system", "content": system_instruction},
+        {"role": "user", "content": user_prompt}
+    ])
 
-    # Fallback heuristic if LLM invocation fails
+    if answer_text:
+        # Post-Generation Evidence Traceability Check
+        is_grounded, ungrounded_items = validate_answer_traceability(answer_text, docs, op_data)
+        if not is_grounded:
+            warnings.append(f"Traceability check flagged ungrounded claims: {ungrounded_items}")
+
+        duration_ms = int((time.time() - t0) * 1000)
+        tool_activity = list(state.get("tool_activity", []))
+        tool_activity.append({
+            "tool": "Gemini LLM Reasoning",
+            "status": "completed",
+            "duration_ms": duration_ms,
+            "detail": f"Synthesized decision via Gemini ({len(answer_text)} chars)"
+        })
+
+        return {
+            "final_answer": answer_text,
+            "conflict_detected": conflict_detected,
+            "tool_activity": tool_activity,
+            "warnings": warnings
+        }
+
+    # Fallback heuristic if LLM fails or is rate-limited
+    fallback_parts = []
+    if conflict_detected and any(d.get("authority_rank") == 0 for d in docs):
+        agreement_doc = next(d for d in docs if d.get("authority_rank") == 0)
+        fallback_parts.append(f"Under {agreement_doc.get('title')} (Authority Rank 0), a 100% fee waiver applies overriding standard general policy terms.")
+    elif docs:
+        fallback_parts.append(f"According to {docs[0].get('title')} ({docs[0].get('doc_id')}): {docs[0].get('text')[:220]}...")
+    if op_data.get("order"):
+        fallback_parts.append(f"Order {op_data['order'].get('order_id')} status: {op_data['order'].get('status')}, Carrier delay: {op_data.get('cancellation_facts', {}).get('delay_duration_hours', 0)} hours.")
+    if op_data.get("ticket"):
+        fallback_parts.append(f"Ticket {op_data['ticket'].get('ticket_id')} status: {op_data['ticket'].get('status')} ({op_data.get('sla_status', {}).get('time_remaining_formatted', 'SLA approaching')}).")
+
+    fallback_ans = " ".join(fallback_parts) if fallback_parts else f"Operational Analysis for '{query}': No conclusive operational records found."
+    duration_ms = int((time.time() - t0) * 1000)
+    tool_activity = list(state.get("tool_activity", []))
+    tool_activity.append({
+        "tool": "Gemini LLM Reasoning",
+        "status": "completed",
+        "duration_ms": duration_ms,
+        "detail": "Synthesized decision via operational heuristic fallback"
+    })
     return {
-        "final_answer": f"Operational Analysis for '{query}': Ticket {op_data.get('ticket', {}).get('ticket_id', 'T-1042')} is at risk with {op_data.get('sla_status', {}).get('time_remaining_formatted', 'SLA approaching')} due to carrier exception {op_data.get('order', {}).get('exceptions', 'delay')}.",
-        "conflict_detected": conflict_detected
+        "final_answer": fallback_ans,
+        "conflict_detected": conflict_detected,
+        "tool_activity": tool_activity,
+        "warnings": warnings
     }
 
 def propose_action_node(state: AgentState) -> Dict[str, Any]:

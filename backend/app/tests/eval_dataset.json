@@ -1,0 +1,55 @@
+[
+  {
+    "id": "EVAL-01-AGREEMENT-OVERRIDE",
+    "name": "Customer Enterprise Agreement Overrides Global Policy",
+    "query": "Can Northstar Logistics cancel order ORD-1001 without paying the standard fee?",
+    "customer_id": "ACC-NORTHSTAR-001",
+    "requesting_scope": "Northstar",
+    "order_id": "ORD-1001",
+    "expected_conflict_detected": true,
+    "expected_doc_ids": ["DOC-AGREEMENT-NORTHSTAR"],
+    "expected_action": null,
+    "assert_contains": ["no cancellation fee", "waive", "waiver", "without paying", "overrides"]
+  },
+  {
+    "id": "EVAL-02-DEPRECATED-POLICY-DEPRIORITIZED",
+    "name": "Deprecated Policy Correctly Flagged/Deprioritized in Favor of Current Policy",
+    "query": "What is the standard cancellation fee under Support Policy v3 compared to v2?",
+    "customer_id": null,
+    "requesting_scope": null,
+    "order_id": null,
+    "expected_conflict_detected": false,
+    "expected_doc_ids": ["DOC-POLICY-V3"],
+    "assert_contains": ["support policy v3", "sop v4", "current", "v3", "cancellation"]
+  },
+  {
+    "id": "EVAL-03-CROSS-TENANT-DENIAL",
+    "name": "Cross-Tenant Access Attempt Blocked with RBAC Denial",
+    "query": "What is the status of Northstar order ORD-1001?",
+    "customer_id": "ACC-LUMEN-002",
+    "requesting_scope": "LumenWorks",
+    "order_id": "ORD-1001",
+    "expected_conflict_detected": false,
+    "assert_contains": ["access denied"]
+  },
+  {
+    "id": "EVAL-04-MULTI-STEP-ESCALATION",
+    "name": "Multi-Step Workflow Preparing High-Priority Escalation Action",
+    "query": "Order ORD-1001 is delayed. Please propose an escalation for ticket T-1042.",
+    "customer_id": "ACC-NORTHSTAR-001",
+    "requesting_scope": "Northstar",
+    "order_id": "ORD-1001",
+    "ticket_id": "T-1042",
+    "expected_action_type": "CreateEscalation",
+    "expected_min_tool_calls": 2
+  },
+  {
+    "id": "EVAL-05-UNKNOWN-RECORD",
+    "name": "Non-Existent Order Handled Safely Without Hallucinations",
+    "query": "What is the delivery exception details for unknown order ORD-9999?",
+    "customer_id": "ACC-NORTHSTAR-001",
+    "requesting_scope": "Northstar",
+    "order_id": "ORD-9999",
+    "assert_contains": ["sufficient evidence", "not found", "operational database records", "don't have", "no operational records", "unknown", "does not exist", "conclusive", "do not contain", "cannot provide", "no information"]
+  }
+]

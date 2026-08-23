@@ -161,7 +161,9 @@ def execute_action(pending_action_id: str, db_session = None) -> ExecuteActionRe
         if not action:
             raise ValueError(f"Pending action ID '{pending_action_id}' not found.")
 
-        payload = json.loads(action.payload)
+        # Defense-in-depth: Re-validate payload schema right before database mutation
+        raw_payload = json.loads(action.payload)
+        payload = validate_action_payload(action.action_type, raw_payload)
         mutation_details = {}
 
         if action.action_type in [ActionTypeEnum.CREATE_ESCALATION.value, "CreateEscalation"]:

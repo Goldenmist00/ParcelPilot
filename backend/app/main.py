@@ -26,7 +26,7 @@ from pydantic import BaseModel
 from typing import List, Optional, Dict, Any
 
 from tools.data_tool.db import get_db
-from tools.data_tool.models import Account, Order, Ticket
+from tools.data_tool.models import Account, Order, Ticket, InvestigationModel, InvestigationMessageModel
 from tools.action_tool import prepare_action, confirm_action
 from agent import run_agent_investigation
 
@@ -44,6 +44,14 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+class CreateInvestigationRequest(BaseModel):
+    id: Optional[str] = None
+    title: Optional[str] = "New Investigation"
+    customer_id: Optional[str] = "ACC-NORTHSTAR-001"
+    customer_name: Optional[str] = "Northstar Logistics"
+    order_id: Optional[str] = "ORD-1001"
+    ticket_id: Optional[str] = "T-1042"
+
 class InvestigationRequest(BaseModel):
     query: str
     investigation_id: Optional[str] = None
@@ -51,6 +59,7 @@ class InvestigationRequest(BaseModel):
     customer_id: Optional[str] = None
     order_id: Optional[str] = None
     ticket_id: Optional[str] = None
+    history: Optional[List[Dict[str, Any]]] = None
 
 class PrepareActionRequest(BaseModel):
     action_type: str
@@ -64,6 +73,188 @@ class ConfirmActionRequest(BaseModel):
 @app.get("/health")
 def health_check():
     return {"status": "healthy", "service": "ParcelPilot AI Backend", "version": "1.0.0"}
+
+def format_investigation_response(inv: InvestigationModel) -> Dict[str, Any]:
+    msgs = []
+    for m in (inv.messages or []):
+        msgs.append({
+            "id": m.id,
+            "investigationId": m.investigation_id,
+            "sender": m.sender,
+            "content": m.content,
+            "timestamp": m.created_at.strftime("%I:%M %p") if m.created_at else "Just now",
+            "decision": m.decision,
+            "why": m.why,
+            "confidence": m.confidence or "High",
+            "evidence": m.evidence or [],
+            "toolCalls": m.tool_calls or [],
+            "sourceConflict": m.source_conflict,
+            "recommendedAction": m.recommended_action
+        })
+    return {
+        "id": inv.id,
+        "title": inv.title,
+        "customerId": inv.customer_id or "ACC-NORTHSTAR-001",
+        "customerName": inv.customer_name or "Northstar Logistics",
+        "orderId": inv.order_id or "ORD-1001",
+        "ticketId": inv.ticket_id or "T-1042",
+        "status": inv.status or "Active",
+        "unread": inv.unread or False,
+        "lastActivity": inv.updated_at.strftime("%I:%M %p") if inv.updated_at else "Just now",
+        "messages": msgs
+    }
+
+@app.get("/api/v1/investigations")
+def get_investigations():
+    """Returns all saved investigations from PostgreSQL ordered by last activity."""
+    with get_db() as db:
+        invs = db.query(InvestigationModel).order_by(InvestigationModel.updated_at.desc()).all()
+        return [format_investigation_response(inv) for inv in invs]
+
+from agent.observability import observability_service
+
+@app.get("/api/v1/investigations/{inv_id}")
+def get_investigation_by_id(inv_id: str):
+    """Returns a specific investigation session and its full message history from PostgreSQL."""
+    with get_db() as db:
+        inv = db.query(InvestigationModel).filter(InvestigationModel.id == inv_id).first()
+        if not inv:
+            raise HTTPException(status_code=404, detail="Investigation session not found in database")
+        return format_investigation_response(inv)
+
+@app.get("/api/v1/investigations/{inv_id}/audit")
+def get_investigation_audit(inv_id: str):
+    """Returns structured observability audit trail for an investigation."""
+    record = observability_service.get_audit_record(inv_id)
+    if not record:
+        raise HTTPException(status_code=404, detail=f"No audit record found for investigation {inv_id}")
+    return record
+
+@app.get("/api/v1/audit/logs")
+def get_recent_audit_logs(limit: int = 50):
+    """Returns all recent investigation audit records."""
+    return observability_service.get_all_records(limit=limit)
+
+@app.post("/api/v1/investigations")
+def create_investigation(req: CreateInvestigationRequest):
+    """Creates and persists a new investigation session in PostgreSQL."""
+    with get_db() as db:
+        new_id = req.id or f"INV-{int(datetime.utcnow().timestamp())}"
+        inv = InvestigationModel(
+            id=new_id,
+            title=req.title or "New Investigation",
+            customer_id=req.customer_id,
+            customer_name=req.customer_name,
+            order_id=req.order_id,
+            ticket_id=req.ticket_id,
+            status="Active",
+            unread=False,
+            created_at=datetime.utcnow(),
+            updated_at=datetime.utcnow()
+        )
+        db.merge(inv)
+        db.commit()
+        db.refresh(inv)
+        return format_investigation_response(inv)
+
+@app.post("/api/v1/investigate")
+async def api_run_investigation(payload: InvestigationRequest):
+    """
+    Triggers multi-step LangGraph agent investigation workflow with database persistence & conversation memory.
+    """
+    inv_id = payload.investigation_id or f"INV-{int(datetime.utcnow().timestamp())}"
+
+    # Load prior conversation history from database or payload
+    history = list(payload.history) if payload.history else []
+    with get_db() as db:
+        inv = db.query(InvestigationModel).filter(InvestigationModel.id == inv_id).first()
+        if not inv:
+            cust_name = "Northstar Logistics"
+            if payload.customer_id:
+                acc = db.query(Account).filter(Account.account_id == payload.customer_id).first()
+                if acc:
+                    cust_name = acc.customer_name
+            inv = InvestigationModel(
+                id=inv_id,
+                title=payload.query[:45] + ("..." if len(payload.query) > 45 else ""),
+                customer_id=payload.customer_id or "ACC-NORTHSTAR-001",
+                customer_name=cust_name,
+                order_id=payload.order_id or "ORD-1001",
+                ticket_id=payload.ticket_id or "T-1042",
+                status="Active",
+                unread=False,
+                created_at=datetime.utcnow(),
+                updated_at=datetime.utcnow()
+            )
+            db.merge(inv)
+            db.commit()
+        else:
+            if not history and inv.messages:
+                for m in inv.messages:
+                    history.append({
+                        "role": "user" if m.sender == "user" else "assistant",
+                        "content": m.content or m.decision or ""
+                    })
+
+        # Save User Message to Database
+        user_msg = InvestigationMessageModel(
+            id=f"MSG-USER-{int(datetime.utcnow().timestamp() * 1000)}",
+            investigation_id=inv.id,
+            sender="user",
+            content=payload.query,
+            created_at=datetime.utcnow()
+        )
+        db.add(user_msg)
+        db.commit()
+
+    # Run LangGraph Agent with multi-turn history
+    try:
+        res = run_agent_investigation(
+            query=payload.query,
+            investigation_id=inv_id,
+            requesting_scope=payload.requesting_scope or payload.customer_id or "Northstar",
+            customer_id=payload.customer_id,
+            order_id=payload.order_id,
+            ticket_id=payload.ticket_id,
+            history=history
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Agent investigation failed: {str(e)}")
+
+    # Save Agent Response Message to Database
+    with get_db() as db:
+        inv = db.query(InvestigationModel).filter(InvestigationModel.id == inv_id).first()
+        agent_msg = InvestigationMessageModel(
+            id=f"MSG-AGENT-{int(datetime.utcnow().timestamp() * 1000)}",
+            investigation_id=inv_id,
+            sender="agent",
+            content=f"Investigation completed for {inv.customer_name if inv else 'customer'}.",
+            decision=res.get("decision"),
+            why="Customer-specific enterprise agreement terms structurally override global support policy rules." if res.get("conflict_detected") else "Operational database facts and retrieved policy guidelines match current operational guidelines.",
+            confidence="High",
+            evidence=res.get("retrieved_documents", []),
+            tool_calls=res.get("tool_activity", []),
+            source_conflict={
+                "detected": True,
+                "description": "Customer Enterprise Agreement (Rank 0) overrides standard Support Policy v3 terms.",
+                "overrideSource": "Customer Enterprise Agreement (Authority Rank 0)",
+                "overriddenSource": "Support Policy v3 §8.1",
+                "resolution": "Customer-specific enterprise contract clauses take structural precedence over global support policy guidelines."
+            } if res.get("conflict_detected") else None,
+            recommended_action=res.get("action_preview"),
+            created_at=datetime.utcnow()
+        )
+        db.add(agent_msg)
+        if inv:
+            inv.updated_at = datetime.utcnow()
+            if inv.title == "New Investigation" or len(inv.title) <= 20:
+                inv.title = payload.query[:45] + ("..." if len(payload.query) > 45 else "")
+        db.commit()
+        db.refresh(inv)
+        return {
+            **res,
+            "investigation": format_investigation_response(inv)
+        }
 
 @app.get("/api/v1/customers")
 def get_customers():

@@ -2,7 +2,7 @@
 LangGraph Support Agent State Definition
 
 Tracks conversation history, evidence documents, operational data, prepared actions,
-RBAC scopes, and control flow iteration counters.
+RBAC scopes, control flow iteration counters, and cache metrics.
 """
 
 from typing import TypedDict, List, Dict, Any, Optional
@@ -10,6 +10,7 @@ from typing import TypedDict, List, Dict, Any, Optional
 class AgentState(TypedDict):
     query: str
     messages: List[Dict[str, Any]]
+    summarized_history: Optional[str]
     investigation_id: str
     requesting_scope: Optional[str]
     customer_id: Optional[str]
@@ -25,3 +26,4 @@ class AgentState(TypedDict):
     pending_action_id: Optional[str]
     tool_activity: List[Dict[str, Any]]
     warnings: List[str]
+    cache_hits: int
