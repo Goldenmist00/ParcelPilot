@@ -71,6 +71,7 @@ class ConfirmActionRequest(BaseModel):
     actor: Optional[str] = "Alex Rivera (Tier 2 Support Lead)"
 
 @app.get("/health")
+@app.get("/api/v1/health")
 def health_check():
     return {"status": "healthy", "service": "ParcelPilot AI Backend", "version": "1.0.0"}
 
