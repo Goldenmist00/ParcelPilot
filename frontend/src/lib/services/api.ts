@@ -288,12 +288,42 @@ class ParcelPilotApiService {
     return issues.find((i) => i.id === id);
   }
 
-  // Investigations (Live in-session storage)
+  // Investigations (Persistent Database Storage with in-memory fallback)
   async getInvestigations(): Promise<Investigation[]> {
+    try {
+      const res = await fetch(`${API_BASE_URL}/investigations`, {
+        signal: AbortSignal.timeout(10000)
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data && Array.isArray(data) && data.length > 0) {
+          this.investigations = data;
+          return data;
+        }
+      }
+    } catch (e) {
+      console.warn('Backend investigations fetch warning:', e);
+    }
     return this.investigations;
   }
 
   async getInvestigationById(id: string): Promise<Investigation | undefined> {
+    try {
+      const res = await fetch(`${API_BASE_URL}/investigations/${id}`, {
+        signal: AbortSignal.timeout(10000)
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data) {
+          const idx = this.investigations.findIndex((i) => i.id === id);
+          if (idx >= 0) this.investigations[idx] = data;
+          else this.investigations.unshift(data);
+          return data;
+        }
+      }
+    } catch (e) {
+      console.warn('Backend getInvestigationById warning:', e);
+    }
     return this.investigations.find((inv) => inv.id === id);
   }
 
@@ -341,6 +371,12 @@ class ParcelPilotApiService {
       this.investigations.unshift(targetInv);
     }
 
+    // Build multi-turn history payload from prior messages
+    const historyPayload = (targetInv.messages || []).map((m) => ({
+      role: m.sender === 'user' ? 'user' : 'assistant',
+      content: m.decision || m.content || ''
+    }));
+
     // Record user query in conversation
     const userMsg: ChatMessage = {
       id: `MSG-${Date.now()}-U`,
@@ -356,7 +392,7 @@ class ParcelPilotApiService {
       id: `TC-${Date.now()}-0`,
       toolName: 'LangGraph Orchestrator',
       status: 'running',
-      description: 'Routing query to Document, Data & Action tools...',
+      description: 'Routing query with multi-turn conversation memory...',
       durationMs: 0,
       timestamp: new Date().toLocaleTimeString()
     };
@@ -372,7 +408,8 @@ class ParcelPilotApiService {
           requesting_scope: relatedCustomer?.name || 'Northstar',
           customer_id: customerId || relatedCustomer?.id,
           order_id: orderId || relatedOrder?.id,
-          ticket_id: ticketId || relatedTicket?.id
+          ticket_id: ticketId || relatedTicket?.id,
+          history: historyPayload
         }),
         signal: AbortSignal.timeout(30000)
       });
@@ -383,7 +420,17 @@ class ParcelPilotApiService {
 
       const data = await response.json();
 
-      // Tool activity
+      // If backend returned synchronized persisted investigation, use it
+      if (data.investigation) {
+        const persistedInv: Investigation = data.investigation;
+        const idx = this.investigations.findIndex((i) => i.id === persistedInv.id);
+        if (idx >= 0) this.investigations[idx] = persistedInv;
+        else this.investigations.unshift(persistedInv);
+        const lastMsg = persistedInv.messages[persistedInv.messages.length - 1] || userMsg;
+        return { investigation: persistedInv, newMessage: lastMsg };
+      }
+
+      // Tool activity fallback
       const toolCalls: ToolCall[] = (data.tool_activity || []).map((t: any, idx: number) => {
         const tc: ToolCall = {
           id: `TC-${Date.now()}-${idx + 1}`,
